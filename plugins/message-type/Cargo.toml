@@ -11,6 +11,7 @@ dora-core = { path = "../../dora-core" }
 register_derive = { path = "../../libs/register_derive" }
 config = { path = "../../libs/config" }
 client-protection = { path = "../../libs/client-protection" }
+tracing = { workspace = true }
 
 [dev-dependencies]
 serde_yaml = { workspace = true }

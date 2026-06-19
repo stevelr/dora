@@ -9,36 +9,93 @@ use std::{
 use async_trait::async_trait;
 use sqlx::{
     ConnectOptions, Sqlite,
-    sqlite::{SqliteConnectOptions, SqlitePool},
+    sqlite::{
+        SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous,
+    },
 };
 use tracing::debug;
 
 use crate::{ClientInfo, IpState, State, Storage};
 
-#[derive(Debug)]
+/// Storage backed by SQLite via two connection pools.
+///
+/// SQLite permits only a single writer at a time. To stop that single-writer
+/// model from producing `SQLITE_BUSY` under load, every write goes through a
+/// dedicated [`write`](Self::write) pool capped at **one** connection: writers
+/// are serialized in-process, so a deferred transaction can never race another
+/// writer while upgrading its read lock into a write lock (the source of the
+/// transient errors the `reserve_first` retry loop guards against). Reads use a
+/// separate multi-connection [`read`](Self::read) pool; in WAL mode they run
+/// concurrently with the single writer.
+///
+/// Serializing on one writer connection gives us the guarantee `BEGIN IMMEDIATE`
+/// would -- the write lock is effectively held for the whole transaction with no
+/// competing writer -- without the manual `BEGIN IMMEDIATE` that sqlx 0.9 cannot
+/// issue drop-safely (a cancelled future would return a connection to the pool
+/// mid-transaction and wedge the single writer).
+///
+/// In-memory databases cannot use this split: each connection to `:memory:` is a
+/// *separate* database, so `read` and `write` are clones of one single-connection
+/// pool (see [`SqliteDb::new`]).
+#[derive(Debug, Clone)]
 pub struct SqliteDb {
-    inner: SqlitePool,
-}
-
-impl Clone for SqliteDb {
-    fn clone(&self) -> Self {
-        Self {
-            inner: self.inner.clone(),
-        }
-    }
+    read: SqlitePool,
+    write: SqlitePool,
 }
 
 impl SqliteDb {
     pub async fn new(uri: impl AsRef<str>) -> Result<Self, sqlx::Error> {
-        let mut opts = SqliteConnectOptions::from_str(uri.as_ref())?
-            .synchronous(sqlx::sqlite::SqliteSynchronous::Normal)
-            .create_if_missing(true);
-        // make sqlite log queries at trace level so we don't get a bloated log on `info`
-        opts.log_statements(tracing::log::LevelFilter::Trace);
+        let uri = uri.as_ref();
+        // Each connection to an in-memory database gets its own private database,
+        // so reads and writes must share a single connection. WAL is also a no-op
+        // for in-memory databases.
+        let is_memory = uri.contains(":memory:") || uri.contains("mode=memory");
 
-        let inner = SqlitePool::connect_with(opts).await?;
-        sqlx::migrate!("../../migrations").run(&inner).await?;
-        Ok(Self { inner })
+        let base = SqliteConnectOptions::from_str(uri)?
+            // NORMAL is durable under WAL and much faster than FULL.
+            .synchronous(SqliteSynchronous::Normal)
+            .create_if_missing(true)
+            // make sqlite log queries at trace level so we don't get a bloated log on `info`
+            .log_statements(tracing::log::LevelFilter::Trace);
+
+        if is_memory {
+            // One shared connection => one in-memory database, all access serialized.
+            // `min_connections(1)` keeps that connection (and the database) alive for
+            // the lifetime of the pool.
+            let pool = SqlitePoolOptions::new()
+                .max_connections(1)
+                .min_connections(1)
+                .connect_with(base)
+                .await?;
+            sqlx::migrate!("../../migrations").run(&pool).await?;
+            return Ok(Self {
+                read: pool.clone(),
+                write: pool,
+            });
+        }
+
+        // File-backed. sqlx 0.9 sets no journal mode by default, so WAL is opt-in
+        // here; it lets the read pool run concurrently with the single writer.
+        // `busy_timeout` also defaults to 5s but is set explicitly to document intent.
+        let write_opts = base
+            .clone()
+            .journal_mode(SqliteJournalMode::Wal)
+            .busy_timeout(Duration::from_secs(5));
+        // The single writer connection that serializes all writes (see type docs).
+        let write = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(write_opts)
+            .await?;
+        // Migrate on the writer; this also creates the file and switches it to WAL
+        // before any reader opens it.
+        sqlx::migrate!("../../migrations").run(&write).await?;
+
+        // Readers inherit WAL from the on-disk file the writer just created, so the
+        // read pool needs no journal-mode pragma of its own (which would attempt a
+        // write). Default pool size gives several concurrent readers.
+        let read = SqlitePoolOptions::new().connect_with(base).await?;
+
+        Ok(Self { read, write })
     }
 }
 
@@ -66,7 +123,7 @@ impl Storage for SqliteDb {
                 let (leased, _probate) = state.unwrap_or(IpState::Reserve).into();
 
                 Ok(util::update_next_expired(
-                    &self.inner,
+                    &self.write,
                     now,
                     id,
                     start_ip,
@@ -105,9 +162,9 @@ impl Storage for SqliteDb {
 
                 debug!("no expired entries, finding start of range");
                 // TRANSACTION START
-                let mut conn = self.inner.begin().await?;
+                let mut conn = self.write.begin().await?;
                 // we only use this IP to find what the next available should be
-                let ip = match util::max_in_range(&mut conn, start_ip, end_ip).await? {
+                let ip = match util::max_in_range(&mut *conn, start_ip, end_ip).await? {
                     Some(State::Leased(cur) | State::Reserved(cur) | State::Probated(cur)) => {
                         let start = cur.ip;
                         let end = *range.end();
@@ -122,7 +179,7 @@ impl Storage for SqliteDb {
                 };
                 if let Some(IpAddr::V4(v4_ip)) = ip {
                     util::insert(
-                        &mut conn,
+                        &mut *conn,
                         u32::from(v4_ip) as i64,
                         u32::from(network) as i64,
                         &id,
@@ -156,7 +213,7 @@ impl Storage for SqliteDb {
         let (lease, probation) = state.unwrap_or(IpState::Reserve).into();
         match ip {
             IpAddr::V4(ip) => Ok(util::update_expired(
-                &self.inner,
+                &self.write,
                 u32::from(ip) as i64,
                 id,
                 util::systime_epoch(expires_at),
@@ -184,7 +241,7 @@ impl Storage for SqliteDb {
         match ip {
             IpAddr::V4(ip) => {
                 util::update_unexpired(
-                    &self.inner,
+                    &self.write,
                     u32::from(ip) as i64,
                     id,
                     util::systime_epoch(expires_at),
@@ -212,7 +269,7 @@ impl Storage for SqliteDb {
         match ip {
             IpAddr::V4(ip) => {
                 util::update_ip(
-                    &self.inner,
+                    &self.write,
                     u32::from(ip) as i64,
                     id,
                     util::systime_epoch(expires_at),
@@ -241,7 +298,7 @@ impl Storage for SqliteDb {
                 let network = u32::from(network) as i64;
                 let expires_at = util::systime_epoch(expires_at);
                 let state = state.map(|s| s.into());
-                util::insert(&self.inner, ip, network, id, expires_at, state).await
+                util::insert(&self.write, ip, network, id, expires_at, state).await
             }
             _ => {
                 panic!("ipv6 not yet implemented");
@@ -253,7 +310,7 @@ impl Storage for SqliteDb {
         match ip {
             IpAddr::V4(ip) => {
                 let ip = u32::from(ip) as i64;
-                util::find(&self.inner, ip).await
+                util::find(&self.read, ip).await
             }
             IpAddr::V6(_ip) => {
                 panic!("ipv6 not yet implemented");
@@ -262,14 +319,14 @@ impl Storage for SqliteDb {
     }
 
     async fn get_id(&self, id: &[u8]) -> Result<Option<IpAddr>, Self::Error> {
-        util::find_by_id(&self.inner, id, util::systime_epoch(SystemTime::now())).await
+        util::find_by_id(&self.read, id, util::systime_epoch(SystemTime::now())).await
     }
 
     async fn release_ip(&self, ip: IpAddr, id: &[u8]) -> Result<Option<ClientInfo>, Self::Error> {
         match ip {
             IpAddr::V4(ip) => {
                 let ip = u32::from(ip) as i64;
-                util::release_ip(&self.inner, ip, id).await
+                util::release_ip(&self.write, ip, id).await
             }
             IpAddr::V6(_ip) => {
                 panic!("ipv6 not yet implemented");
@@ -281,8 +338,8 @@ impl Storage for SqliteDb {
         match ip {
             IpAddr::V4(ip) => {
                 let ip = u32::from(ip) as i64;
-                let mut conn = self.inner.begin().await?;
-                util::delete(&mut conn, ip).await?;
+                let mut conn = self.write.begin().await?;
+                util::delete(&mut *conn, ip).await?;
                 conn.commit().await?;
                 Ok(())
             }
@@ -294,7 +351,7 @@ impl Storage for SqliteDb {
     async fn count(&self, state: IpState) -> Result<usize, Self::Error> {
         let (lease, probation) = state.into();
         util::count(
-            &self.inner,
+            &self.read,
             lease,
             probation,
             util::systime_epoch(SystemTime::now()),
@@ -303,7 +360,7 @@ impl Storage for SqliteDb {
     }
 
     async fn select_all(&self) -> Result<Vec<State>, Self::Error> {
-        util::select_all(&self.inner).await
+        util::select_all(&self.read).await
     }
 }
 
@@ -347,7 +404,7 @@ mod util {
             ip,
             id
         )
-        .fetch_optional(&mut trans)
+        .fetch_optional(&mut *trans)
         .await?
         .map(|cur| ClientInfo {
             ip: IpAddr::V4(Ipv4Addr::from(cur.ip as u32)),
@@ -355,7 +412,7 @@ mod util {
             network: IpAddr::V4(Ipv4Addr::from(cur.network as u32)),
             expires_at: to_systime(cur.expires_at),
         });
-        util::delete(&mut trans, ip).await?;
+        util::delete(&mut *trans, ip).await?;
 
         trans.commit().await?;
         // instead of deleting:

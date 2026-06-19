@@ -5,7 +5,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use rand::{self, RngCore};
+use rand::{self, Rng};
 use serde::{Deserialize, Serialize};
 use tracing::debug;
 use wire::v6::ServerDuidInfo;
@@ -211,7 +211,7 @@ pub fn rebind(t: Duration) -> Duration {
 
 pub fn generate_random_bytes(len: usize) -> Vec<u8> {
     let mut ident = Vec::with_capacity(len);
-    rand::thread_rng().fill_bytes(&mut ident);
+    rand::rng().fill_bytes(&mut ident);
     ident
 }
 

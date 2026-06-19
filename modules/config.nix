@@ -1,72 +1,54 @@
 {
   lib,
   config,
-  inputs,
   pkgs,
   ...
 }:
-with lib; let
-  moduleName = "dora";
-  cfg = config.services.${moduleName};
+let
+  cfg = config.services.dora;
+
+  renderedConfig =
+    if cfg.configFile != null then
+      cfg.configFile
+    else
+      pkgs.writeText "dora-config.json" (builtins.toJSON cfg.settings);
 in
-  mkIf cfg.enable {
-    systemd.tmpfiles.rules = [
-      # Ensure working directory
-      "Z '/var/lib/dora' 774 root users - -"
-      "d '/var/lib/dora' 774 root users - -"
+lib.mkIf cfg.enable {
+  assertions = [
+    {
+      assertion = (cfg.settings == null) != (cfg.configFile == null);
+      message = "services.dora: set exactly one of `settings` or `configFile`.";
+    }
+  ];
 
-      # Ensure configuration directory
-      "Z '/etc/dora' 774 root users - -"
-      "d '/etc/dora' 774 root users - -"
-    ];
+  systemd.services.dora = {
+    description = "Dora - A Rust DHCP server";
+    documentation = [ "https://github.com/bluecatengineering/dora" ];
+    after = [ "network.target" ];
+    wantedBy = [ "multi-user.target" ];
 
-    # Run the dhcp server in a ystemd background service
-    systemd.services.dora = {
-      enable = true;
-      description = "Dora - A rust DHCP server";
-      documentation = [
-        "https://github.com/bluecatengineering/dora"
-        "dora --help"
-      ];
-      after = [
-        "network.target"
-      ];
-      wantedBy = ["multi-user.target"];
+    serviceConfig = {
+      Type = "simple";
+      ExecStart = "${lib.getExe cfg.package} -c ${renderedConfig} -d ${cfg.dbPath}";
+      WorkingDirectory = cfg.workingDirectory;
 
-      serviceConfig = with pkgs; let
-        package = inputs.dora.packages.${system}.default;
-      in {
-        Type = "simple";
-        User = "root";
-        Group = "users";
-        Environment = "PATH=/run/current-system/sw/bin";
-        ExecStart = ''
-          ${package}/bin/dora \
-          -c /etc/dora/config.yaml \
-          -d /var/lib/dora/leases.db
-        '';
-        ExecStartPost = [
-          "-${pkgs.coreutils}/bin/chown -R root:users /var/lib/dora"
-          "-${pkgs.coreutils}/bin/chmod -R 774 /var/lib/dora"
-        ];
+      Environment = cfg.extraEnvironment;
 
-        WorkingDirectory = "/var/lib/dora";
+      User = cfg.user;
+      Group = cfg.group;
 
-        StandardInput = "null";
-        StandardOutput = "journal+console";
-        StandardError = "journal+console";
+      AmbientCapabilities = cfg.ambientCapabilities;
 
-        AmbientCapabilities = [
-          # Allow service to open a tcp or unix socket to listen to.
-          "CAP_NET_BIND_SERVICE"
-          # "CAP_NET_ADMIN"
-          # "CAP_SYS_ADMIN"
-        ];
-      };
+      StateDirectory = cfg.stateDirectory;
+      StateDirectoryMode = "0750";
+
+      StandardOutput = "journal";
+      StandardError = "journal";
+
+      Restart = cfg.restartPolicy;
+      RestartSec = cfg.restartSec;
     };
+  };
 
-    environment.systemPackages = with pkgs; [
-      # Add dora to environment because you never know.
-      inputs.dora.packages.${system}.default
-    ];
-  }
+  environment.systemPackages = [ cfg.package ];
+}

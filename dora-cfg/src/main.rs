@@ -56,20 +56,20 @@ fn parse_schema(args: &Args) -> Result<()> {
             &std::fs::read_to_string(schema).context("failed to find schema")?,
         )?;
         let input = parse_wire::<serde_json::Value>(args)?;
-        let validator = jsonschema::JSONSchema::options()
+        let validator = jsonschema::options()
             .with_draft(jsonschema::Draft::Draft7)
-            .compile(&parsed)
+            .build(&parsed)
             .expect("failed to compile schema"); // can't use ? static lifetime on error
-        // TODO: jsonschema crate has garbage error types!
-        return match validator.validate(&input) {
-            Err(errs) => {
-                errs.for_each(|err| eprintln!("{err}"));
-                Err(anyhow::anyhow!("failed to validate schema"))
+        // `validate` only yields the first error; `iter_errors` reports them all
+        let errors: Vec<_> = validator.iter_errors(&input).collect();
+        return if errors.is_empty() {
+            println!("json schema validated");
+            Ok(())
+        } else {
+            for err in &errors {
+                eprintln!("{err}");
             }
-            _ => {
-                println!("json schema validated");
-                Ok(())
-            }
+            Err(anyhow::anyhow!("failed to validate schema"))
         };
     }
     Ok(())
@@ -89,4 +89,55 @@ fn parse_wire<T: DeserializeOwned>(args: &Args) -> Result<T> {
             }
         },
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    /// Mirrors the validation path used by [`parse_schema`], covering the
+    /// jsonschema 0.46 API (`options().with_draft(..).build()` + `iter_errors`)
+    /// adopted in the 0.16 -> 0.46 upgrade (`compile`/`validate` were removed).
+    fn validate(
+        schema: &serde_json::Value,
+        instance: &serde_json::Value,
+    ) -> Result<(), Vec<String>> {
+        let validator = jsonschema::options()
+            .with_draft(jsonschema::Draft::Draft7)
+            .build(schema)
+            .expect("failed to compile schema");
+        let errors: Vec<String> = validator
+            .iter_errors(instance)
+            .map(|e| e.to_string())
+            .collect();
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
+
+    fn sample_schema() -> serde_json::Value {
+        json!({
+            "type": "object",
+            "properties": { "port": { "type": "integer" } },
+            "required": ["port"]
+        })
+    }
+
+    #[test]
+    fn schema_accepts_valid_instance() {
+        assert!(validate(&sample_schema(), &json!({ "port": 67 })).is_ok());
+    }
+
+    #[test]
+    fn schema_rejects_wrong_type() {
+        let errs = validate(&sample_schema(), &json!({ "port": "not-an-int" })).unwrap_err();
+        assert!(!errs.is_empty(), "expected a type validation error");
+    }
+
+    #[test]
+    fn schema_rejects_missing_required_field() {
+        assert!(validate(&sample_schema(), &json!({})).is_err());
+    }
 }

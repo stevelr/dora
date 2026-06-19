@@ -41,4 +41,6 @@ pkgs.rustPlatform.buildRustPackage {
   #     --fish ./autocompletion/${pname}.fish \
   #     --zsh  ./autocompletion/_${pname}
   # '';
+
+  meta.mainProgram = "dora";
 }

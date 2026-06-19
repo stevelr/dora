@@ -19,6 +19,7 @@ ip-manager = { path = "../../libs/ip-manager" }
 ddns = { path = "../../libs/ddns" }
 
 ipnet = { workspace = true }
+tracing = { workspace = true }
 
 [dev-dependencies]
 serde_yaml = { workspace = true }

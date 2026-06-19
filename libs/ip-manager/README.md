@@ -2,12 +2,15 @@
 
 IP acquisition & allocation
 
-### sqlx-data.json
+### offline query data (`.sqlx/`)
 
-This file is generated with:
+Since sqlx 0.7, offline query metadata lives in a `.sqlx/` directory at the
+workspace root (one file per query) instead of a single `sqlx-data.json`.
+Regenerate it from the workspace root with a database available:
 
 ```
-cargo sqlx prepare --merged
+DATABASE_URL="sqlite://$PWD/em.db" cargo sqlx prepare --workspace
 ```
 
-but run from the workspace root. It may be possible to leave `sqlx-data.json` in the workspace root or come up with a better situation for offline building. I have no investigated thoroughly.
+Check the resulting `.sqlx/` directory into version control. Offline builds
+(e.g. CI, Docker) then work with `SQLX_OFFLINE=true` and no live database.

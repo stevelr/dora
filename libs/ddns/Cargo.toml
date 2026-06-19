@@ -8,9 +8,13 @@ edition = "2024"
 [dependencies]
 dora-core = { path = "../../dora-core" }
 config = { path = "../config" }
+# DNS client networking (UDP client stream, runtime, xfer) moved out of
+# hickory-proto into hickory-net in 0.26
+hickory-net = { version = "0.26.1", features = ["dnssec-ring"] }
 base64 = { workspace = true }
 thiserror = { workspace = true }
-ring = "0.16.20"
+tracing = { workspace = true }
+ring = "0.17"
 hex = "0.4"
 rand = { workspace = true }
 

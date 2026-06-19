@@ -16,9 +16,8 @@
     attr(deny(warnings, rust_2018_idioms), allow(dead_code, unused_variables))
 ))]
 use anyhow::{Context, Result};
+use hickory_resolver::TokioResolver;
 use hickory_resolver::config::ResolverOpts;
-use hickory_resolver::name_server::TokioConnectionProvider;
-use hickory_resolver::{Resolver, TokioResolver, lookup::Ipv4Lookup};
 
 /// DNS service discovery
 #[derive(Debug)]
@@ -30,10 +29,10 @@ impl DnsServiceDiscovery {
     /// Create a new service
     pub fn new() -> Result<Self> {
         Ok(Self {
-            resolver: Resolver::builder(TokioConnectionProvider::default())
+            resolver: TokioResolver::builder_tokio()
                 .context("failed to create tokio resolver")?
                 .with_options(ResolverOpts::default())
-                .build(),
+                .build()?,
         })
     }
 
@@ -53,13 +52,13 @@ impl DnsServiceDiscovery {
         addr: impl AsRef<str>,
         port: u16,
     ) -> Result<String> {
-        let get_first = |iter: Ipv4Lookup| {
-            iter.iter()
-                .next()
-                .map(|addr| format!("{}://{}:{}", schema.as_ref(), addr, port))
-        };
         let addrs = self.resolver.ipv4_lookup(addr.as_ref()).await?;
 
-        get_first(addrs).context("failed to lookup addr")
+        addrs
+            .answers()
+            .iter()
+            .find_map(|record| record.data.ip_addr())
+            .map(|addr| format!("{}://{}:{}", schema.as_ref(), addr, port))
+            .context("failed to lookup addr")
     }
 }

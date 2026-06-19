@@ -20,13 +20,10 @@ use leases::Leases;
 use message_type::MsgType;
 use static_addr::StaticAddr;
 
-#[cfg(not(target_env = "musl"))]
-use jemallocator::Jemalloc;
 use tokio_util::sync::CancellationToken;
 
-#[cfg(not(target_env = "musl"))]
 #[global_allocator]
-static GLOBAL: Jemalloc = Jemalloc;
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() -> Result<()> {
     // parses from cli or environment var

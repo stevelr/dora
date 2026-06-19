@@ -1,6 +1,6 @@
 [package]
 name = "dora-bin"
-version = "0.2.0"
+version = "0.3.0-unofficial"
 edition = "2024"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 default-run = "dora"
@@ -18,20 +18,20 @@ ip-manager = { path = "../libs/ip-manager" }
 config = { path = "../libs/config" }
 tokio-util = { workspace = true }
 # external
+serde_json = { workspace = true }
 anyhow = { workspace = true }
 tracing-futures = { workspace = true }
 dotenv = "0.15.0"
+# global allocator (mimalloc works across all targets, including musl)
+mimalloc = { version = "0.1.52", default-features = false }
 
 [dev-dependencies]
-mac_address = "1.1.1"
-derive_builder = "0.12.0"
-crossbeam-channel = "0.5.1"
-rand = "0.8"
+mac_address = "1.1.8"
+derive_builder = "0.20.2"
+crossbeam-channel = "0.5.15"
+rand = "0.10"
 socket2 = { workspace = true }
 tracing-test = { workspace = true }
-
-[target.'cfg(not(target_env = "musl"))'.dependencies]
-jemallocator = { version = "0.5.0", features = ["background_threads"] }
 
 [[bin]]
 name = "dora"

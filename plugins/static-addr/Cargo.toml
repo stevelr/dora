@@ -12,6 +12,7 @@ config = { path = "../../libs/config" }
 
 register_derive = { path = "../../libs/register_derive" }
 message-type = { path = "../message-type" }
+tracing = { workspace = true }
 
 [dev-dependencies]
 serde_yaml = { workspace = true }

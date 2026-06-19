@@ -17,18 +17,19 @@ thiserror = { workspace = true }
 tracing = { workspace = true, features = [
     "log",
 ] } # TODO: do we need the log feature?
-chrono = "0.4.19"
-moka = { version = "0.10.0", features = ["future"] }
-# TODO: hopefully the rustls feature can go away, the lib requires it
-sqlx = { version = "0.5.13", features = [
+chrono = "0.4.45"
+moka = { version = "0.12", features = ["future"] }
+# offline mode is built-in since 0.7 (uses the .sqlx dir), so no `offline` feature.
+# runtime + tls are separate features since 0.7.
+sqlx = { version = "0.9", features = [
     "sqlite",
-    "runtime-tokio-rustls",
+    "runtime-tokio",
+    "tls-rustls",
     "chrono",
-    "offline",
 ] }
 
 [dev-dependencies]
-tokio-test = "0.4.1"
+tokio-test = "0.4.5"
 tracing = { workspace = true, features = ["log"] }
 tokio = { workspace = true }
 tracing-test = { workspace = true }

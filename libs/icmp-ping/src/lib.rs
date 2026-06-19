@@ -257,7 +257,7 @@ impl IcmpEcho<Icmpv4> {
         {
             Ok(s) => (s, false),
             Err(err) => {
-                error!(
+                warn!(
                     ?err,
                     "error building DGRAM socket, check ping_group_range. trying RAW socket"
                 );

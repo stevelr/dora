@@ -289,8 +289,26 @@ where
     ) -> Result<IpAddr, IpError<T::Error>> {
         const MAX_ATTEMPTS: usize = 2;
         let subnet = network.subnet().into();
-        // unfortunately the sqlite connection is sometimes unreliable under high contention, meaning
-        // we need to make a few attempts to get an address.
+        // Retry guard for transient storage contention.
+        //
+        // Historically the sqlite connection was "sometimes unreliable under high
+        // contention": concurrent DISCOVER/REQUEST handling produced SQLITE_BUSY when
+        // writers raced to upgrade a read lock into a write lock. The storage layer now
+        // serializes all writers on a single-connection write pool (WAL mode), so that
+        // race should no longer occur and these retries should rarely, if ever, fire.
+        //
+        // This loop is kept until the change is validated under load. Before removing or
+        // narrowing it:
+        //   Stress-test objective: drive many concurrent clients (hundreds of
+        //     simultaneous DISCOVER/REQUEST/RELEASE/DECLINE) at a shared range on a
+        //     file-backed db, and count how often any attempt past the first is reached.
+        //   Remove the loop if: `attempts > 0` never occurs across a sustained
+        //     high-concurrency run (i.e. next_expired / insert_max_in_range never return
+        //     a retryable error).
+        //   Otherwise narrow it: retry only on genuinely transient storage errors
+        //     (SQLITE_BUSY / "database is locked") and surface every other error
+        //     immediately instead of looping (today any Err is retried, which can mask
+        //     real faults).
         let mut attempts = 0;
         loop {
             let ip_range = range.start().into()..=range.end().into();
@@ -588,7 +606,7 @@ mod tests {
     use crate::sqlite::SqliteDb;
     use config::LeaseTime;
     use icmp_ping::{DEFAULT_TOKEN_SIZE, EchoReply};
-    use rand::Rng;
+    use rand::RngExt;
     use tracing_test::traced_test;
 
     type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -987,9 +1005,7 @@ mod tests {
 
         // fill up range with new clients
         for range_ip in range.iter() {
-            let client_id = (1..6)
-                .map(|_| rand::thread_rng().r#gen())
-                .collect::<Vec<u8>>();
+            let client_id = (1..6).map(|_| rand::rng().random()).collect::<Vec<u8>>();
             let expires_at = SystemTime::now() + Duration::from_secs(60);
             let ip = mgr
                 .reserve_first(&range, &network, &client_id, expires_at, None)
@@ -1027,9 +1043,7 @@ mod tests {
             .set_ranges(vec![range.clone()]);
 
         // lease an IP
-        let client_id = (1..6)
-            .map(|_| rand::thread_rng().r#gen())
-            .collect::<Vec<u8>>();
+        let client_id = (1..6).map(|_| rand::rng().random()).collect::<Vec<u8>>();
         let expires_at = SystemTime::now() + Duration::from_secs(60);
         let ip = mgr
             .reserve_first(
@@ -1050,9 +1064,7 @@ mod tests {
         );
 
         // try a new client, should get the same IP
-        let client_id = (1..6)
-            .map(|_| rand::thread_rng().r#gen())
-            .collect::<Vec<u8>>();
+        let client_id = (1..6).map(|_| rand::rng().random()).collect::<Vec<u8>>();
         let expires_at = SystemTime::now() + Duration::from_secs(60);
         let _ip = mgr
             .reserve_first(
@@ -1089,9 +1101,7 @@ mod tests {
             .set_ranges(vec![range.clone()]);
 
         // lease an IP
-        let client_id = (1..6)
-            .map(|_| rand::thread_rng().r#gen())
-            .collect::<Vec<u8>>();
+        let client_id = (1..6).map(|_| rand::rng().random()).collect::<Vec<u8>>();
         let expires_at = SystemTime::now() + Duration::from_secs(60);
         let ip = mgr
             .reserve_first(
@@ -1110,9 +1120,7 @@ mod tests {
         assert!(mgr.lookup_id(&client_id).await.is_err());
 
         // try a new client, should skip probated IP
-        let client_id = (1..6)
-            .map(|_| rand::thread_rng().r#gen())
-            .collect::<Vec<u8>>();
+        let client_id = (1..6).map(|_| rand::rng().random()).collect::<Vec<u8>>();
         let expires_at = SystemTime::now() + Duration::from_secs(60);
         let _ip = mgr
             .reserve_first(
@@ -1164,9 +1172,7 @@ mod tests {
         )
         .await;
         // lease an IP
-        let client_id = (1..6)
-            .map(|_| rand::thread_rng().r#gen())
-            .collect::<Vec<u8>>();
+        let client_id = (1..6).map(|_| rand::rng().random()).collect::<Vec<u8>>();
         let expires_at = SystemTime::now() + Duration::from_secs(60);
         let _ip = mgr
             .reserve_first(
@@ -1204,9 +1210,7 @@ mod tests {
             .set_ping_check(true);
 
         // lease an IP
-        let client_id = (1..6)
-            .map(|_| rand::thread_rng().r#gen())
-            .collect::<Vec<u8>>();
+        let client_id = (1..6).map(|_| rand::rng().random()).collect::<Vec<u8>>();
 
         assert!(mgr.lookup_id(&client_id).await.is_err());
         Ok(())
