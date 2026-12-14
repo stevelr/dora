@@ -7,14 +7,14 @@ license = "MPL-2.0"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
+dora-core = { path = "../../dora-core" }
+parking_lot = "0.13"
+pnet = { workspace = true }
 rand = "0.10"
 socket2 = { workspace = true }
-tokio = { workspace = true, features = ["time", "net", "sync", "macros"] }
-parking_lot = "0.12"
-pnet = { workspace = true }
 thiserror = { workspace = true }
+tokio = { workspace = true, features = ["time", "net", "sync", "macros"] }
 tracing = { workspace = true }
-dora-core = { path = "../../dora-core" }
 
 [dev-dependencies]
 tokio = { workspace = true }

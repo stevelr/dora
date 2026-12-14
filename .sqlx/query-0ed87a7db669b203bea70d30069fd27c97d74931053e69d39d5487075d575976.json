@@ -1,26 +1,24 @@
 {
-  "db_name": "SQLite",
-  "query": "SELECT ip\n            FROM\n                leases\n            WHERE\n                client_id = ?1 AND expires_at > ?2\n            LIMIT 1",
-  "describe": {
-    "columns": [
-      {
-        "name": "ip",
-        "ordinal": 0,
-        "type_info": "Integer",
-        "origin": {
-          "Table": {
-            "table": "leases",
-            "name": "ip"
-          }
-        }
-      }
-    ],
-    "parameters": {
-      "Right": 2
-    },
-    "nullable": [
-      false
-    ]
-  },
-  "hash": "0ed87a7db669b203bea70d30069fd27c97d74931053e69d39d5487075d575976"
+	"db_name": "SQLite",
+	"query": "SELECT ip\n            FROM\n                leases\n            WHERE\n                client_id = ?1 AND expires_at > ?2\n            LIMIT 1",
+	"describe": {
+		"columns": [
+			{
+				"name": "ip",
+				"ordinal": 0,
+				"type_info": "Integer",
+				"origin": {
+					"Table": {
+						"table": "leases",
+						"name": "ip"
+					}
+				}
+			}
+		],
+		"parameters": {
+			"Right": 2
+		},
+		"nullable": [false]
+	},
+	"hash": "0ed87a7db669b203bea70d30069fd27c97d74931053e69d39d5487075d575976"
 }

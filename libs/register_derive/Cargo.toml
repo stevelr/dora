@@ -8,5 +8,5 @@ license = "MPL-2.0"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-register_derive_impl = { path = "../register_derive_impl" }
 dora-core = { path = "../../dora-core" }
+register_derive_impl = { path = "../register_derive_impl" }

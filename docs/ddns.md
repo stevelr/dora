@@ -40,7 +40,7 @@ If a hostname option is received, it is concatenated with a configured option 15
 There are a few config values that can change the behavior of the update. These options are similar to what is available in kea:
 
 `enable_updates`: should we process the client FQDN option? true/false
-`override_client_updates`: the client FQDN flag can have a flag telling the server that it wants to do the DNS update, setting this to true will _override_ that behavior and send back the relevant 'o' flag set to true. (see here: https://www.rfc-editor.org/rfc/rfc4702.html#section-4)
+`override_client_updates`: the client FQDN flag can have a flag telling the server that it wants to do the DNS update, setting this to true will *override* that behavior and send back the relevant 'o' flag set to true. (see here: https://www.rfc-editor.org/rfc/rfc4702.html#section-4)
 `override_no_updates`: client FQDN flags can have a 'no update' flag set, if `override_no_updates` is true, then we will do the update anyway and set the override flag on response.
 
 The logic for client FQDN flag handling is largely in the `handle_flags` function, and was translated from [Keas flag handling](https://github.com/isc-projects/kea/blob/9c76b9a9e55b49ea407531b64783f6ec12546f42/src/lib/dhcpsrv/d2_client_mgr.cc#L115)

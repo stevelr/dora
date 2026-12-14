@@ -1,34 +1,34 @@
 [package]
 name = "dora-bin"
 version = "0.3.0-unofficial"
-edition = "2024"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 default-run = "dora"
+edition = "2024"
 license = "MPL-2.0"
 
 [dependencies]
+anyhow = { workspace = true }
+config = { path = "../libs/config" }
 dora-core = { path = "../dora-core" }
+dotenv = "0.15.0"
 external-api = { path = "../external-api" }
-# plugins
-message-type = { path = "../plugins/message-type" }
-leases = { path = "../plugins/leases" }
-static-addr = { path = "../plugins/static-addr" }
 # libs
 ip-manager = { path = "../libs/ip-manager" }
-config = { path = "../libs/config" }
-tokio-util = { workspace = true }
-# external
-serde_json = { workspace = true }
-anyhow = { workspace = true }
-tracing-futures = { workspace = true }
-dotenv = "0.15.0"
+leases = { path = "../plugins/leases" }
+# plugins
+message-type = { path = "../plugins/message-type" }
 # global allocator (mimalloc works across all targets, including musl)
 mimalloc = { version = "0.1.52", default-features = false }
+# external
+serde_json = { workspace = true }
+static-addr = { path = "../plugins/static-addr" }
+tokio-util = { workspace = true }
+tracing-futures = { workspace = true }
 
 [dev-dependencies]
-mac_address = "1.1.8"
-derive_builder = "0.20.2"
 crossbeam-channel = "0.5.15"
+derive_builder = "0.20.2"
+mac_address = "1.1.8"
 rand = "0.10"
 socket2 = { workspace = true }
 tracing-test = { workspace = true }

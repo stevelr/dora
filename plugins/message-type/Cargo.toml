@@ -7,10 +7,10 @@ license = "MPL-2.0"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
+client-protection = { path = "../../libs/client-protection" }
+config = { path = "../../libs/config" }
 dora-core = { path = "../../dora-core" }
 register_derive = { path = "../../libs/register_derive" }
-config = { path = "../../libs/config" }
-client-protection = { path = "../../libs/client-protection" }
 tracing = { workspace = true }
 
 [dev-dependencies]

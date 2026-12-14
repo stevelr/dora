@@ -1,11 +1,7 @@
-{
-  pkgs ? import <nixpkgs> {},
-  lib,
-  ...
-}:
+{ pkgs, ... }:
 pkgs.rustPlatform.buildRustPackage {
   pname = "dora";
-  version = (builtins.fromTOML (lib.readFile ./bin/Cargo.toml)).package.version;
+  version = (fromTOML (pkgs.lib.readFile ./bin/Cargo.toml)).package.version;
 
   src = ./.;
   cargoLock = {
@@ -21,9 +17,9 @@ pkgs.rustPlatform.buildRustPackage {
     pkg-config
   ];
   buildInputs = with pkgs; [
-    pkg-config
     openssl
-
+    sqlite
+    sqlx-cli
     (rust-bin.fromRustupToolchainFile ./rust-toolchain.toml)
   ];
 

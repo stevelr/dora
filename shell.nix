@@ -1,9 +1,9 @@
-{pkgs ? import <nixpkgs> {}, ...}:
+{ pkgs, ... }:
 pkgs.mkShell {
+  nativeBuildInputs = [ pkgs.pkg-config ];
   buildInputs = with pkgs.buildPackages; [
-    pkg-config
     openssl
-
+    sqlite
     (rust-bin.fromRustupToolchainFile ./rust-toolchain.toml)
     rust-analyzer
   ];
@@ -30,5 +30,5 @@ pkgs.mkShell {
 
   # Fix jemalloc-sys build error on nixos
   # _FORTIFY_SOURCE = 0;
-  hardeningDisable = ["all"];
+  hardeningDisable = [ "all" ];
 }

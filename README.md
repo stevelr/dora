@@ -180,43 +180,43 @@ The leases endpoint returns JSON in the format of:
 
 ## DHCP info
 
--   [v4 FSM](http://www.tcpipguide.com/free/t_DHCPGeneralOperationandClientFiniteStateMachine.htm)
--   [v4 RFC2131](https://datatracker.ietf.org/doc/html/rfc2131)
--   [v4 RFC2132](https://datatracker.ietf.org/doc/html/rfc2132)
--   [v6 RFC8415](https://datatracker.ietf.org/doc/html/rfc8415)
--   [v4 DHCP basics](https://docs.microsoft.com/en-us/windows-server/troubleshoot/dynamic-host-configuration-protocol-basics)
--   [network sorcery v4](http://www.networksorcery.com/enp/protocol/dhcp.htm)
--   [network sorcery v6](http://www.networksorcery.com/enp/protocol/dhcpv6.htm)
+- [v4 FSM](http://www.tcpipguide.com/free/t_DHCPGeneralOperationandClientFiniteStateMachine.htm)
+- [v4 RFC2131](https://datatracker.ietf.org/doc/html/rfc2131)
+- [v4 RFC2132](https://datatracker.ietf.org/doc/html/rfc2132)
+- [v6 RFC8415](https://datatracker.ietf.org/doc/html/rfc8415)
+- [v4 DHCP basics](https://docs.microsoft.com/en-us/windows-server/troubleshoot/dynamic-host-configuration-protocol-basics)
+- [network sorcery v4](http://www.networksorcery.com/enp/protocol/dhcp.htm)
+- [network sorcery v6](http://www.networksorcery.com/enp/protocol/dhcpv6.htm)
 
 ### RFCs implemented in dora
 
 #### v4
 
--   [v4 RFC1497](https://datatracker.ietf.org/doc/html/rfc1497)
--   [v4 RFC2131](https://datatracker.ietf.org/doc/html/rfc2131)
--   [v4 RFC2132](https://datatracker.ietf.org/doc/html/rfc2132)
--   [v4 RFC3011](https://datatracker.ietf.org/doc/html/rfc3011)
--   [v4 RFC3527](https://datatracker.ietf.org/doc/html/rfc3527)
--   [v4 RFC4578](https://datatracker.ietf.org/doc/html/rfc4578)
--   [v4 RFC4093](https://datatracker.ietf.org/doc/html/rfc4093)
--   [v4 RFC6842](https://datatracker.ietf.org/doc/html/rfc6842)
--   [v4 RFC3046](https://datatracker.ietf.org/doc/html/rfc3046)
--   [v4 RFC5107](https://datatracker.ietf.org/doc/html/rfc5107)
--   [v4 RFC4701](https://www.rfc-editor.org/rfc/rfc4701)
--   [v4 RFC4702](https://www.rfc-editor.org/rfc/rfc4702)
--   [v4 RFC4703](https://www.rfc-editor.org/rfc/rfc4703)
+- [v4 RFC1497](https://datatracker.ietf.org/doc/html/rfc1497)
+- [v4 RFC2131](https://datatracker.ietf.org/doc/html/rfc2131)
+- [v4 RFC2132](https://datatracker.ietf.org/doc/html/rfc2132)
+- [v4 RFC3011](https://datatracker.ietf.org/doc/html/rfc3011)
+- [v4 RFC3527](https://datatracker.ietf.org/doc/html/rfc3527)
+- [v4 RFC4578](https://datatracker.ietf.org/doc/html/rfc4578)
+- [v4 RFC4093](https://datatracker.ietf.org/doc/html/rfc4093)
+- [v4 RFC6842](https://datatracker.ietf.org/doc/html/rfc6842)
+- [v4 RFC3046](https://datatracker.ietf.org/doc/html/rfc3046)
+- [v4 RFC5107](https://datatracker.ietf.org/doc/html/rfc5107)
+- [v4 RFC4701](https://www.rfc-editor.org/rfc/rfc4701)
+- [v4 RFC4702](https://www.rfc-editor.org/rfc/rfc4702)
+- [v4 RFC4703](https://www.rfc-editor.org/rfc/rfc4703)
 
--   see [dhcproto](https://github.com/bluecatengineering/dhcproto) for protocol level support
+- see [dhcproto](https://github.com/bluecatengineering/dhcproto) for protocol level support
 
 #### v6
 
--   [v6 RFC3736](https://www.rfc-editor.org/rfc/rfc3736.html)
+- [v6 RFC3736](https://www.rfc-editor.org/rfc/rfc3736.html)
 
 ## Performance
 
 In synthetic tests with `perfdhcp` I was able to get to around 5000 leases/sec, but `dora` was nowhere near close to consuming available CPU. `dora` keeps no leases in memory at the moment. It relies totally on the database in order to determine which is the next IP to allocate within a range. The db workload is fairly write-heavy, and `sqlite` seems to bottleneck the tokio runtime at a certain point.
 
-We _could_ go much faster by keeping leases in memory and appending to the db like more traditional DHCP implementations, but this is a trade-off for complexity. I've experimented with the bitmap from `roaring-rs` and it seems pretty fast, although we'd need logic to reload the database into memory again on startup and be able to evict entries after lease expiration. Additional complexity we don't care for at the moment. There may be other ways to squeeze more performance out without having to go down this road.
+We *could* go much faster by keeping leases in memory and appending to the db like more traditional DHCP implementations, but this is a trade-off for complexity. I've experimented with the bitmap from `roaring-rs` and it seems pretty fast, although we'd need logic to reload the database into memory again on startup and be able to evict entries after lease expiration. Additional complexity we don't care for at the moment. There may be other ways to squeeze more performance out without having to go down this road.
 
 ## Troubleshooting/Testing
 

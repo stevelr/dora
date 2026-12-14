@@ -6,11 +6,11 @@ edition = "2024"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
+dhcproto = { workspace = true }
+hex = "0.4.3"
 pest = "2.8.6"
 pest_derive = "2.8.6"
 thiserror = "2.0"
-hex = "0.4.3"
-dhcproto = { workspace = true }
 
 [dev-dependencies]
 criterion = "0.8"

@@ -2,45 +2,50 @@
   description = "Dora - A rust DHCP server";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     rust-overlay.url = "github:oxalica/rust-overlay";
-    flake-utils.url = "github:numtide/flake-utils";
-    flake-parts.url = "github:hercules-ci/flake-parts";
   };
 
-  outputs = {
-    self,
-    nixpkgs,
-    rust-overlay,
-    flake-utils,
-    flake-parts,
-  } @ inputs:
-    flake-parts.lib.mkFlake {
-      inherit inputs;
-    } {
-      flake = {
-        nixosModules = rec {
-          default = dora;
+  outputs =
+    { self, ... }@inputs:
+    let
+      supportedSystems = [
+        "x86_64-linux"
+        "aarch64-linux"
+        "aarch64-darwin"
+      ];
+      forAllSystems = inputs.nixpkgs.lib.genAttrs supportedSystems;
+      pkgsFor =
+        system:
+        import inputs.nixpkgs {
+          inherit system;
+          overlays = [ (import inputs.rust-overlay) ];
+        };
+    in
+    {
+      nixosModules = forAllSystems (
+        system:
+        let
           dora = ./modules/default.nix;
-        };
-      };
-      systems =
-        flake-utils.lib.allSystems;
-      perSystem = {
-        config,
-        self,
-        inputs,
-        pkgs,
-        system,
-        ...
-      }: let
-        overlays = [(import rust-overlay)];
-        pkgs = import nixpkgs {
-          inherit system overlays;
-        };
-      in {
-        devShells.default = pkgs.callPackage ./shell.nix {};
-        packages.default = pkgs.callPackage ./package.nix {};
-      };
+        in
+        {
+          inherit dora;
+          default = dora;
+        }
+      );
+      packages = forAllSystems (
+        system:
+        let
+          dora = (pkgsFor system).callPackage ./package.nix { };
+        in
+        {
+          inherit dora;
+          default = dora;
+        }
+      );
+      devShells = forAllSystems (system: {
+        default = (pkgsFor system).callPackage ./shell.nix { };
+      });
+      formatter = forAllSystems (system: (pkgsFor system).formatter);
     };
 }

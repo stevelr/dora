@@ -32,5 +32,4 @@ Then enable it somewhere in your configuration.
 
 ```nix
 services.dora.enable = true;
-
 ```

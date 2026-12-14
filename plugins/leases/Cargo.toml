@@ -7,16 +7,16 @@ license = "MPL-2.0"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-dora-core = { path = "../../dora-core" }
-config = { path = "../../libs/config" }
 client-protection = { path = "../../libs/client-protection" }
+config = { path = "../../libs/config" }
+dora-core = { path = "../../dora-core" }
 
-static-addr = { path = "../static-addr" }
 message-type = { path = "../message-type" }
+static-addr = { path = "../static-addr" }
 
-register_derive = { path = "../../libs/register_derive" }
-ip-manager = { path = "../../libs/ip-manager" }
 ddns = { path = "../../libs/ddns" }
+ip-manager = { path = "../../libs/ip-manager" }
+register_derive = { path = "../../libs/register_derive" }
 
 ipnet = { workspace = true }
 tracing = { workspace = true }

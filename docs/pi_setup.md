@@ -72,7 +72,7 @@ net.ipv4.ip_forward=1
 net.ipv6.conf.all.forwarding=1
 ```
 
-**_Note_**: You may also find it useful here to create `/etc/sysctl.d/routed-ap.conf` and set its contents to:
+***Note***: You may also find it useful here to create `/etc/sysctl.d/routed-ap.conf` and set its contents to:
 
 ```
 # Enable IPv4 routing

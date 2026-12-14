@@ -1,42 +1,42 @@
 [package]
 name = "dora-core"
 version = "0.1.0"
-edition = "2024"
 authors = ["BlueCat Networks <support@bluecatnetworks.com>"]
-description = "dora is a DHCP server written from the ground up in Rust"
+edition = "2024"
 license = "MPL-2.0"
+description = "dora is a DHCP server written from the ground up in Rust"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
 # local
-env-parser = { path = "../libs/env-parser" }
-topo_sort = { path = "../libs/topo_sort" }
+anyhow = { workspace = true }
 # third party
 async-trait = { workspace = true }
-anyhow = { workspace = true }
 bytes = { workspace = true }
 chrono = "0.4"
 chrono-tz = "0.10"
+clap = { workspace = true }
 dhcproto = { workspace = true }
+env-parser = { path = "../libs/env-parser" }
 futures = { workspace = true }
-lazy_static = "1.5"
-tokio = { workspace = true }
-tokio-stream = "0.1"
-tokio-util = { workspace = true }
-tracing = { workspace = true }
-tracing-futures = { workspace = true }
-tracing-subscriber = { workspace = true }
 hickory-proto = { workspace = true }
+lazy_static = "1.5"
+libc = "0.2.186"
 pin-project = "1.1"
+pnet = { workspace = true }
 prometheus = { workspace = true }
 prometheus-static-metric = { workspace = true }
 rand = { workspace = true }
-clap = { workspace = true }
 socket2 = { workspace = true }
-libc = "0.2.186"
+tokio = { workspace = true }
+tokio-stream = "0.1"
+tokio-util = { workspace = true }
+topo_sort = { path = "../libs/topo_sort" }
+tracing = { workspace = true }
+tracing-futures = { workspace = true }
+tracing-subscriber = { workspace = true }
 unix-udp-sock = "0.8.0"
-pnet = { workspace = true }
 
 [dev-dependencies]
 tokio-test = "0.4.5"

@@ -3,7 +3,8 @@
   pkgs,
   ...
 }:
-with lib; {
+with lib;
+{
   options.services.dora = {
     enable = mkEnableOption "Dora DHCP service";
 
