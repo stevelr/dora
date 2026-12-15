@@ -41,6 +41,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 
 [[package]]
+name = "android_system_properties"
+version = "0.1.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "204ddd8b860c1ff4b89d3cef1d23180caa4d0c34d34c9c2b009bc441ffb94d0f"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "anes"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -425,7 +434,7 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
 name = "client-classification"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "criterion",
  "dhcproto",
@@ -437,7 +446,7 @@ dependencies = [
 
 [[package]]
 name = "client-protection"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "config",
  "dashmap",
@@ -467,18 +476,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f7f11958434c85b6efac08f8299dc08bd263184ce080232e2168940cda4368e"
 
 [[package]]
-name = "combine"
-version = "4.6.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4975c25ba6a0c525b83d1595ce81a38c8fdfe494c9d54a16d4b5509c57f8dc22"
-dependencies = [
- "bytes",
- "memchr",
-]
-
-[[package]]
 name = "config"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -707,7 +706,7 @@ checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 
 [[package]]
 name = "ddns"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "base64 0.23.1",
  "config",
@@ -795,7 +794,7 @@ dependencies = [
 
 [[package]]
 name = "discovery"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "hickory-resolver",
@@ -814,7 +813,7 @@ dependencies = [
 
 [[package]]
 name = "dora-bin"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "config",
@@ -837,7 +836,7 @@ dependencies = [
 
 [[package]]
 name = "dora-cfg"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -849,7 +848,7 @@ dependencies = [
 
 [[package]]
 name = "dora-core"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -927,7 +926,7 @@ dependencies = [
 
 [[package]]
 name = "env-parser"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "anyhow",
 ]
@@ -980,7 +979,7 @@ dependencies = [
 
 [[package]]
 name = "external-api"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "axum",
@@ -1554,7 +1553,7 @@ dependencies = [
 
 [[package]]
 name = "icmp-ping"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "dora-core",
  "parking_lot 0.13.0",
@@ -1690,7 +1689,7 @@ dependencies = [
 
 [[package]]
 name = "ip-manager"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "async-trait",
  "config",
@@ -1812,32 +1811,31 @@ dependencies = [
 
 [[package]]
 name = "jni"
-version = "0.22.4"
+version = "0.22.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5efd9a482cf3a427f00d6b35f14332adc7902ce91efb778580e180ff90fa3498"
+checksum = "4248e6ad2d64f22d2571c2797765524dd5b54edb4fa77179bdee2130d85baf34"
 dependencies = [
+ "android_system_properties",
  "cfg-if",
- "combine",
  "jni-macros",
  "jni-sys",
  "log",
  "simd_cesu8",
  "thiserror 2.0.21",
- "walkdir",
- "windows-link 0.2.1",
+ "windows-link 0.100.0",
 ]
 
 [[package]]
 name = "jni-macros"
-version = "0.22.4"
+version = "0.22.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a00109accc170f0bdb141fed3e393c565b6f5e072365c3bd58f5b062591560a3"
+checksum = "672258ce91341391d5c8d2cea722d54890592df5f63c388d8316d01814fb38f9"
 dependencies = [
  "proc-macro2",
  "quote",
  "rustc_version",
  "simd_cesu8",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -1954,7 +1952,7 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "leases"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "client-protection",
  "config",
@@ -2106,7 +2104,7 @@ dependencies = [
 
 [[package]]
 name = "message-type"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "client-protection",
  "config",
@@ -3014,7 +3012,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "register_derive"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "dora-core",
  "register_derive_impl",
@@ -3022,7 +3020,7 @@ dependencies = [
 
 [[package]]
 name = "register_derive_impl"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3646,7 +3644,7 @@ dependencies = [
 
 [[package]]
 name = "static-addr"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "config",
  "dora-core",
@@ -3940,7 +3938,7 @@ dependencies = [
 
 [[package]]
 name = "topo_sort"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -4438,6 +4436,12 @@ name = "windows-link"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+
+[[package]]
+name = "windows-link"
+version = "0.100.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b39de7c7fe78858b0144c50c3fc000bab3be17d5e9b85b1053871693c7f7415"
 
 [[package]]
 name = "windows-link"
