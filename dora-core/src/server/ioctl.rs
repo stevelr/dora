@@ -18,6 +18,16 @@ pub fn arp_set(
     htype: v4::HType,
     chaddr: &[u8],
 ) -> io::Result<()> {
+    // `sa_data` in `sockaddr` is 14 bytes. A client-supplied hardware address
+    // longer than that cannot be represented in an ARP request, and copying it
+    // in would overflow the buffer. Reject instead of panicking; the caller
+    // falls back to broadcasting the response.
+    if chaddr.len() > 14 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "hardware address too long for ARP request",
+        ));
+    }
     let addr_in = libc::sockaddr_in {
         sin_family: libc::AF_INET as _,
         sin_port: v4::CLIENT_PORT.to_be(),
@@ -57,22 +67,52 @@ pub fn arp_set(
 }
 
 /// # Returns
-/// A zeroed out array of size `N` with all the `bytes` copied in.
+/// A zeroed out array of size `N` with up to the first `N` `bytes` copied in.
+/// If `bytes.len() > N` the extra bytes are ignored (truncated) rather than
+/// causing a panic.
 ///
 /// # Safety
 /// will create a new slice of `&[libc::c_char]` from the bytes.
-///
-/// # Panics
-/// if `bytes.len() > N`
 pub unsafe fn cpy_bytes<const N: usize>(bytes: &[u8]) -> [libc::c_char; N] {
     unsafe {
         let mut sa_data = [0; N];
-        let len = bytes.len();
+        // clamp so an oversized hardware address can never overflow `sa_data`
+        let len = bytes.len().min(N);
 
         sa_data[..len].copy_from_slice(std::slice::from_raw_parts(
             bytes.as_ptr() as *const libc::c_char,
             len,
         ));
         sa_data
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_cpy_bytes_truncates() {
+        let out = unsafe { cpy_bytes::<4>(&[1, 2, 3, 4, 5, 6]) };
+        assert_eq!(out, [1, 2, 3, 4]);
+        let out = unsafe { cpy_bytes::<4>(&[1, 2]) };
+        assert_eq!(out, [1, 2, 0, 0]);
+    }
+
+    #[test]
+    fn test_arp_set_rejects_long_chaddr() {
+        let soc = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        // 15- and 16-byte hardware addresses are legal in a DHCP packet but don't
+        // fit in `sockaddr.sa_data`. They must be rejected before any ioctl.
+        for len in [15, 16] {
+            let err = arp_set(
+                SockRef::from(&soc),
+                Ipv4Addr::new(192, 0, 2, 1),
+                v4::HType::Eth,
+                &vec![0xab; len],
+            )
+            .unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidInput, "len {len}");
+        }
     }
 }

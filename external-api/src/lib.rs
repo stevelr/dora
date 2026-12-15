@@ -281,13 +281,36 @@ mod handlers {
     pub(crate) async fn config(
         Extension(cfg): Extension<Arc<DhcpConfig>>,
     ) -> ServerResult<impl IntoResponse> {
-        // TODO: if serializing worked we could get DhcpConfig back into JSON/YAML but there's
-        // a lot of logic left to make that particular transform. So just read from disk
+        // DhcpConfig doesn't keep the wire format, so re-read the file from disk
         let path = cfg.path().context("no path specified for config")?;
-        let cfg = tokio::fs::read_to_string(path)
+        let raw = tokio::fs::read_to_string(path)
             .await
             .with_context(|| format!("failed to find config at {}", path.display()))?;
-        Ok(axum::Json(cfg))
+        let redacted = redact_config(&raw).context("failed to render config for display")?;
+        Ok(axum::Json(redacted))
+    }
+
+    /// Parse `raw` (JSON or YAML), remove secrets, and re-serialize it as YAML.
+    ///
+    /// SECURITY: the config file contains DDNS TSIG key material, and this
+    /// endpoint has no authentication. The raw file must never be returned: if
+    /// the config can't be parsed or serialized, return an error instead.
+    pub(crate) fn redact_config(raw: &str) -> anyhow::Result<String> {
+        let mut cfg = config::wire::Config::parse_str(raw)?;
+        let secrets: Vec<String> = cfg
+            .ddns
+            .iter()
+            .flat_map(|d| d.tsig_keys.values())
+            .map(|k| k.data.clone())
+            .filter(|s| !s.is_empty() && s != config::wire::REDACTED)
+            .collect();
+        cfg.redact_secrets();
+        let out = config::yaml::to_string(&cfg).context("could not serialize redacted config")?;
+        // defense in depth: refuse to return output that still contains a secret
+        if secrets.iter().any(|s| out.contains(s.as_str())) {
+            anyhow::bail!("redacted config still contains secret key material");
+        }
+        Ok(out)
     }
 
     pub(crate) async fn metrics() -> ServerResult<impl IntoResponse> {
@@ -463,6 +486,110 @@ mod tests {
     use ip_manager::sqlite::SqliteDb;
 
     use super::*;
+
+    const SECRET: &str = "SUPERSECRETKEYMATERIAL==";
+
+    // /config has no authentication, so it must never leak the DDNS TSIG secret
+    #[test]
+    fn test_redact_config_strips_tsig_secret_yaml() {
+        let raw = format!(
+            r#"
+ddns:
+  enable_updates: true
+  forward: []
+  reverse: []
+  tsig_keys:
+    key_foo:
+      algorithm: hmac-sha256
+      data: "{SECRET}"
+networks:
+  192.168.0.0/24:
+    ranges:
+      - start: 192.168.0.100
+        end: 192.168.0.200
+        options:
+          values: {{}}
+        config:
+          lease_time:
+            default: 3600
+    reservations:
+      - ip: 192.168.0.50
+        match:
+          chaddr: aa:bb:cc:dd:ee:ff
+        options:
+          values: {{}}
+"#
+        );
+        let out = crate::handlers::redact_config(&raw).expect("redact should succeed");
+        assert!(!out.contains(SECRET), "TSIG secret leaked:\n{out}");
+        assert!(out.contains(config::wire::REDACTED));
+        // output must still be a valid config, apart from the key data
+        let reparsed = config::wire::Config::parse_str(&out).expect("redacted config re-parses");
+        let mut orig = config::wire::Config::parse_str(&raw).unwrap();
+        orig.redact_secrets();
+        assert_eq!(orig, reparsed);
+    }
+
+    #[test]
+    fn test_redact_config_strips_tsig_secret_json() {
+        // tab-indented: valid JSON but not valid YAML
+        let raw = format!(
+            "{{\n\t\"ddns\": {{\n\t\t\"forward\": [],\n\t\t\"reverse\": [],\n\t\t\"tsig_keys\": {{\n\t\t\t\"key_foo\": {{ \"algorithm\": \"hmac-sha256\", \"data\": \"{SECRET}\" }}\n\t\t}}\n\t}}\n}}"
+        );
+        let out = crate::handlers::redact_config(&raw).expect("json redact should succeed");
+        assert!(!out.contains(SECRET), "TSIG secret leaked:\n{out}");
+        assert!(out.contains(config::wire::REDACTED));
+    }
+
+    // /config must work for every real config: a parse or serialization gap
+    // would turn the endpoint into a 500
+    #[test]
+    fn test_redact_config_roundtrips_repo_configs() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut files = vec![root.join("example.yaml")];
+        for dir in ["libs/config/sample", "bin/tests/test_configs"] {
+            for entry in std::fs::read_dir(root.join(dir)).unwrap() {
+                let path = entry.unwrap().path();
+                if matches!(
+                    path.extension().and_then(|e| e.to_str()),
+                    Some("yaml" | "json")
+                ) {
+                    files.push(path);
+                }
+            }
+        }
+        assert!(files.len() > 5);
+        for path in files {
+            let raw = std::fs::read_to_string(&path).unwrap();
+            let out = crate::handlers::redact_config(&raw)
+                .unwrap_or_else(|e| panic!("{}: {e:?}", path.display()));
+            // The output is not compared to `raw` directly: sub-options (opt 43)
+            // are encoded in HashMap order, so two parses of `raw` can differ.
+            // Instead require the output to be a valid server config and a
+            // fixed point of redaction.
+            let reparsed = config::wire::Config::parse_str(&out)
+                .unwrap_or_else(|e| panic!("{}: re-parse: {e:?}", path.display()));
+            for key in reparsed.ddns.iter().flat_map(|d| d.tsig_keys.values()) {
+                assert_eq!(key.data, config::wire::REDACTED);
+            }
+            // compare parsed, not text: maps serialize in HashMap order
+            let again = crate::handlers::redact_config(&out).unwrap();
+            assert_eq!(
+                config::wire::Config::parse_str(&again).unwrap(),
+                reparsed,
+                "{}",
+                path.display()
+            );
+        }
+    }
+
+    #[test]
+    fn test_redact_config_rejects_unparsable() {
+        // must error, not echo the raw file
+        let raw = format!("tsig: {SECRET}\nthis: is: not: valid");
+        assert!(crate::handlers::redact_config(&raw).is_err());
+    }
+
     #[tokio::test]
     async fn test_health() -> anyhow::Result<()> {
         let mgr = Arc::new(IpManager::new(SqliteDb::new("sqlite::memory:").await?)?);

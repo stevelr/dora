@@ -1,0 +1,19 @@
+[files]
+extend-exclude = [
+  ".beads/",
+]
+
+[default]
+# ignore br tickets
+extend-ignore-re = [
+  "dora-.*",
+  "cpy_bytes",
+  "mis-classify",
+  # used in a test
+  "foAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABobarAAA",
+]
+
+[default.extend-identifiers]
+# overrides: if right side of equals is same as left side, no change is made
+cpy = "cpy" # cpy_bytes
+fo = "fo" # test libs/client-classification/src/lib.rs

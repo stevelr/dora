@@ -240,29 +240,42 @@ where
     }
 
     /// returns Ok(()) if ping failed or ping == false
-    /// returns Err if ping succeeded
+    /// returns Err if ping succeeded, after putting the address on probation
     pub async fn ping_check(&self, ip: IpAddr, network: &Network) -> Result<(), IpError<T::Error>> {
-        if network.ping_check() {
-            let fut = async {
-                match self.addr_in_use(ip, network.ping_timeout()).await {
-                    Ok(reply) => {
-                        // ping succeeded
-                        if let Err(err) = self.store.delete(ip).await {
-                            error!(?err, "error attempting to delete ip");
-                        }
-                        Some(reply)
-                    }
-                    // ping failed, so addr is not in use
-                    Err(_) => None,
-                }
-            };
-            match self.ping_cache.get_with(ip, fut).await {
-                Some(_reply) => Err(IpError::AddrInUse(ip)),
-                None => Ok(()),
-            }
-        } else {
-            Ok(())
+        if !network.ping_check() {
+            return Ok(());
         }
+        // Only the ping result is cached. The probation write below runs on
+        // every in-use detection, including cache hits; inside the cache's
+        // future it would run only on a miss.
+        let in_use = self
+            .ping_cache
+            .get_with(ip, async {
+                self.addr_in_use(ip, network.ping_timeout()).await.ok()
+            })
+            .await
+            .is_some();
+        if !in_use {
+            return Ok(());
+        }
+        // Hold the address out of the pool for the full probation period, with
+        // the client id cleared. (Previously the row was deleted, which also
+        // made the probation write in `reserve_first` a no-op.)
+        let probation_time = SystemTime::now() + network.probation_period();
+        info!(
+            ?ip,
+            probation_time = %rfc3339_secs(probation_time),
+            "ping succeeded. address is in use. marking IP on probation"
+        );
+        if let Err(err) = self
+            .store
+            .update_ip(ip, IpState::Probate, None, probation_time)
+            .await
+        {
+            error!(?err, "failed to probate in-use IP");
+            return Err(err.into());
+        }
+        Err(IpError::AddrInUse(ip))
     }
 }
 
@@ -363,41 +376,36 @@ where
             match ip {
                 IpAddr::V4(ipv4) => {
                     if range.contains(&ipv4) {
-                        // ping_check will delete the expired entry if it's in use
+                        // ping_check puts the address on probation if it's in use
                         match self.ping_check(ip, network).await {
                             Ok(()) => return Ok(ip),
-                            // ping success so insert probated IP
+                            Err(IpError::AddrInUse(_)) => {
+                                debug!(?ip, "address in use, probated; trying next");
+                                continue;
+                            }
+                            // the probation write failed, so the row may still
+                            // be ours and returned again: count the attempt
                             Err(err) => {
-                                let probation_time = SystemTime::now() + network.probation_period();
-                                info!(
-                                    ?err,
-                                    probation_time = %rfc3339_secs(probation_time),
-                                    "ping succeeded. address is in use. marking IP on probation"
-                                );
-                                // update regardless of expiry/id because something is using the IP
-                                if let Err(err) = self
-                                    .store
-                                    .update_ip(ip, IpState::Probate, None, probation_time)
-                                    .await
-                                {
-                                    attempts += 1;
-                                    error!(?err, "failed to probate IP on ping success");
-                                    // not returning error because we must give client an IP
-                                } else {
-                                    debug!("IP put on probation, trying next");
-                                }
+                                attempts += 1;
+                                error!(?err, "failed to probate in-use IP");
+                                // not returning error because we must give client an IP
                                 continue;
                             }
                         }
                     } else {
                         attempts += 1;
+                        // next_expired only returns rows inside the range, so
+                        // this is an excluded address (e.g. an exclusion added
+                        // after it was allocated). next_expired just assigned
+                        // the row to this client; delete it so it isn't
+                        // returned again. Expiring it, as release does, would
+                        // loop until MaxAttempts.
                         warn!(
                             ?range,
                             ?ipv4,
-                            "IP for client id returned from leases table is outside of network range"
+                            "IP returned from leases table is excluded from the range, deleting it"
                         );
-                        // entry for ip/id but the range doesn't match, remove the old entry
-                        if let Err(err) = self.store.release_ip(ip, id).await {
+                        if let Err(err) = self.store.delete(ip).await {
                             error!(?err, "failed to delete entry");
                         }
                         continue;
@@ -425,13 +433,24 @@ where
         state: Option<IpState>,
     ) -> Result<(), IpError<T::Error>> {
         // TODO: there may be a way to remove this .get also
-        if self.store.get(ip).await?.is_some() {
+        if let Some(existing) = self.store.get(ip).await? {
+            // Taking over another client's expired row: ping it first, like a
+            // new row below. Don't ping the client's own row: the client may
+            // already be using the address and would answer.
+            let recycling_other = {
+                let info = existing.as_ref();
+                info.expires_at() < SystemTime::now() && info.id() != Some(id)
+            };
             return if self.store.update_expired(ip, state, id, expires_at).await? {
                 debug!(
                     ?ip,
                     ?id,
                     "set reserved, found ip/id for this client or expired"
                 );
+                if recycling_other {
+                    // probates the address if it's in use
+                    self.ping_check(ip, network).await?;
+                }
                 Ok(())
             } else {
                 debug!("IP not updated, couldn't find ip/id or in use");
@@ -1103,6 +1122,166 @@ mod tests {
         Ok(())
     }
 
+    // A released address below the highest allocated one must be reusable.
+    // New addresses come from max-in-range + 1, so a deleted row in the middle
+    // would never be handed out again.
+    #[tokio::test]
+    #[traced_test]
+    async fn test_release_ip_reused_in_full_range() -> Result<()> {
+        let mgr = IpManager::new(SqliteDb::new("sqlite::memory:").await?)?;
+        let range = NetRange::new(
+            Ipv4Addr::new(192, 168, 1, 100)..=Ipv4Addr::new(192, 168, 1, 103),
+            LeaseTime::new(
+                Duration::from_secs(5),
+                Duration::from_secs(3),
+                Duration::from_secs(10),
+            ),
+        );
+        let mut network = Network::default();
+        network
+            .set_subnet("192.168.1.0/24".parse()?)
+            .set_ranges(vec![range.clone()]);
+        let expires_at = SystemTime::now() + Duration::from_secs(60);
+
+        let mut clients = vec![];
+        for _ in range.iter() {
+            let client_id = (1..6).map(|_| rand::rng().random()).collect::<Vec<u8>>();
+            let ip = mgr
+                .reserve_first(
+                    &range,
+                    &network,
+                    &client_id,
+                    expires_at,
+                    Some(IpState::Lease),
+                )
+                .await?;
+            clients.push((client_id, ip));
+        }
+        let (released_id, released_ip) = &clients[1];
+        assert!(mgr.release_ip(*released_ip, released_id).await?.is_some());
+
+        let new_client = [9, 9, 9, 9, 9];
+        let ip = mgr
+            .reserve_first(
+                &range,
+                &network,
+                &new_client,
+                expires_at,
+                Some(IpState::Lease),
+            )
+            .await?;
+        assert_eq!(ip, *released_ip);
+        // the releasing client no longer holds it
+        assert!(mgr.lookup_id(released_id).await.is_err());
+        Ok(())
+    }
+
+    // an expired row for an address that has since been excluded must not
+    // block allocation
+    #[tokio::test]
+    #[traced_test]
+    async fn test_reserve_skips_newly_excluded_expired_row() -> Result<()> {
+        let mgr = IpManager::new(SqliteDb::new("sqlite::memory:").await?)?;
+        let range_yaml = |except: &str| {
+            format!(
+                "start: 192.168.1.100\nend: 192.168.1.103\nexcept: [{except}]\n\
+                 config:\n  lease_time:\n    default: 5\noptions:\n  values: {{}}\n"
+            )
+        };
+        let range: NetRange =
+            config::yaml::from_str::<config::wire::v4::IpRange>(&range_yaml(""))?.into();
+        let mut network = Network::default();
+        network
+            .set_subnet("192.168.1.0/24".parse()?)
+            .set_ranges(vec![range.clone()]);
+
+        // two clients whose reservations have already expired
+        let expired = SystemTime::now() - Duration::from_secs(10);
+        let subnet = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 0));
+        for (last, id) in [(100, [1u8; 5]), (101, [2u8; 5])] {
+            let ip = IpAddr::V4(Ipv4Addr::new(192, 168, 1, last));
+            mgr.store.insert(ip, subnet, &id, expired, None).await?;
+        }
+
+        // .100 is now excluded
+        let range: NetRange =
+            config::yaml::from_str::<config::wire::v4::IpRange>(&range_yaml("192.168.1.100"))?
+                .into();
+        network.set_ranges(vec![range.clone()]);
+        let expires_at = SystemTime::now() + Duration::from_secs(60);
+        let ip = mgr
+            .reserve_first(&range, &network, &[3u8; 5], expires_at, None)
+            .await?;
+        assert_eq!(ip, IpAddr::V4(Ipv4Addr::new(192, 168, 1, 101)));
+        assert!(
+            mgr.get(Ipv4Addr::new(192, 168, 1, 100).into())
+                .await?
+                .is_none()
+        );
+        Ok(())
+    }
+
+    // an empty range must not start allocating at an excluded first address
+    #[tokio::test]
+    #[traced_test]
+    async fn test_reserve_empty_range_excluded_start() -> Result<()> {
+        let mgr = IpManager::new(SqliteDb::new("sqlite::memory:").await?)?;
+        let range: NetRange = config::yaml::from_str::<config::wire::v4::IpRange>(
+            "start: 192.168.1.100\nend: 192.168.1.103\nexcept: [192.168.1.100]\n\
+             config:\n  lease_time:\n    default: 5\noptions:\n  values: {}\n",
+        )?
+        .into();
+        let mut network = Network::default();
+        network
+            .set_subnet("192.168.1.0/24".parse()?)
+            .set_ranges(vec![range.clone()]);
+        let expires_at = SystemTime::now() + Duration::from_secs(60);
+        let ip = mgr
+            .reserve_first(&range, &network, &[1u8; 5], expires_at, None)
+            .await?;
+        assert_eq!(ip, IpAddr::V4(Ipv4Addr::new(192, 168, 1, 101)));
+        Ok(())
+    }
+
+    // RELEASE must only release the client's own address
+    #[tokio::test]
+    #[traced_test]
+    async fn test_release_ip_wrong_client() -> Result<()> {
+        let mgr = IpManager::new(SqliteDb::new("sqlite::memory:").await?)?;
+        let range = NetRange::new(
+            Ipv4Addr::new(192, 168, 1, 100)..=Ipv4Addr::new(192, 168, 1, 103),
+            LeaseTime::new(
+                Duration::from_secs(5),
+                Duration::from_secs(3),
+                Duration::from_secs(10),
+            ),
+        );
+        let mut network = Network::default();
+        network
+            .set_subnet("192.168.1.0/24".parse()?)
+            .set_ranges(vec![range.clone()]);
+        let expires_at = SystemTime::now() + Duration::from_secs(60);
+        let owner = [1u8; 5];
+        let ip = mgr
+            .reserve_first(&range, &network, &owner, expires_at, Some(IpState::Lease))
+            .await?;
+
+        assert!(mgr.release_ip(ip, &[2u8; 5]).await?.is_none());
+        assert_eq!(mgr.lookup_id(&owner).await?, ip);
+        // a third client can't be handed the address
+        let other = mgr
+            .reserve_first(
+                &range,
+                &network,
+                &[3u8; 5],
+                expires_at,
+                Some(IpState::Lease),
+            )
+            .await?;
+        assert_ne!(other, ip);
+        Ok(())
+    }
+
     // test DECLINE
     #[tokio::test]
     #[traced_test]
@@ -1208,6 +1387,31 @@ mod tests {
             mgr.lookup_id(&client_id).await?,
             IpAddr::V4(Ipv4Addr::new(192, 168, 1, 101))
         );
+        // the in-use address is held on probation for the full period, not deleted
+        match mgr.get(ip.into()).await? {
+            Some(State::Probated(info)) => {
+                assert_eq!(info.id(), None);
+                let min_expiry =
+                    SystemTime::now() + network.probation_period() - Duration::from_secs(60);
+                assert!(info.expires_at() > min_expiry);
+            }
+            other => panic!("expected probated row for {ip}, got {other:?}"),
+        }
+
+        // the cached ping result still probates on a cache hit: return the
+        // probated row to the pool, then allocate again
+        mgr.store
+            .update_ip(ip.into(), IpState::Reserve, None, SystemTime::UNIX_EPOCH)
+            .await?;
+        let client_id = [7u8; 5];
+        let got = mgr
+            .reserve_first(&range, &network, &client_id, expires_at, None)
+            .await?;
+        assert_ne!(got, IpAddr::from(ip));
+        assert!(matches!(
+            mgr.get(ip.into()).await?,
+            Some(State::Probated(_))
+        ));
         Ok(())
     }
 

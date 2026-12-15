@@ -12,8 +12,13 @@ pub mod cli {
     pub static DEFAULT_V4_ADDR: &str = "0.0.0.0:67"; // default dhcpv4 port is 67
     /// Default dhcpv6 addr
     pub static DEFAULT_V6_ADDR: &str = "[::]:547"; // default dhcpv6 port is 547
-    /// Default external api
-    pub static DEFAULT_EXTERNAL_API: &str = "[::]:3333";
+    /// Default external api address.
+    ///
+    /// Loopback only: the external API has no authentication and serves
+    /// `/config` and `/v1/leases`, so it must not be reachable from the network
+    /// by default. To expose it, set `--external-api`/`EXTERNAL_API` and put an
+    /// authenticating proxy in front of it.
+    pub static DEFAULT_EXTERNAL_API: &str = "127.0.0.1:3333";
     /// Default channel size for mpsc chans
     pub const DEFAULT_CHANNEL_SIZE: usize = 10_000;
     /// Max live messages -- Changing this value will effect memory
@@ -64,7 +69,7 @@ pub mod cli {
         /// the v6 address to listen on
         #[clap(long, env, value_parser, default_value = DEFAULT_V6_ADDR)]
         pub v6_addr: SocketAddr,
-        /// the v6 address to listen on
+        /// the address for the HTTP API (health, metrics, leases, config). It has no authentication
         #[clap(long, env, value_parser, default_value = DEFAULT_EXTERNAL_API)]
         pub external_api: SocketAddr,
         /// default timeout, dora will respond within this window or drop

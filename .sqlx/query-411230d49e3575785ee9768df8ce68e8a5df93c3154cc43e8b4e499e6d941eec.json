@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "\n            UPDATE leases\n            SET\n                client_id = ?4, leased = ?5, expires_at = ?6, probation = FALSE\n            WHERE ip in\n               (\n                   SELECT ip\n                    FROM leases\n                    WHERE\n                        (ip >= ?2 AND ip <= ?3) AND ((expires_at < ?1) OR (client_id = ?4))\n                    -- prefer the client's own address (RFC 2131 4.3.1)\n                    ORDER BY (client_id IS ?4) DESC, ip LIMIT 1\n                )\n            RETURNING ip\n            ",
+  "describe": {
+    "columns": [
+      {
+        "name": "ip",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "leases",
+            "name": "ip"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "411230d49e3575785ee9768df8ce68e8a5df93c3154cc43e8b4e499e6d941eec"
+}

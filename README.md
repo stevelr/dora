@@ -131,7 +131,13 @@ It will pretty-print the internal dora config representation as well as parse th
 
 ## HTTP API
 
-By default dora binds to `0.0.0.0:3333`, the following endpoints are defined:
+By default dora binds the HTTP API to `127.0.0.1:3333` (loopback only). The API
+has **no authentication**. To reach it from other hosts, set `--external-api`
+(or `EXTERNAL_API`), e.g. `--external-api 0.0.0.0:3333`, and put an
+authenticating proxy or firewall in front of it. `/config` returns the config
+with DDNS TSIG key material replaced by `**REDACTED**`.
+
+The following endpoints are defined:
 
 ```
 /health
@@ -145,7 +151,7 @@ By default dora binds to `0.0.0.0:3333`, the following endpoints are defined:
 The leases endpoint returns JSON in the format of:
 
 ```
-❯ curl 0.0.0.0:3333/v1/leases | jq
+❯ curl 127.0.0.1:3333/v1/leases | jq
 {
   "networks": {
     "192.168.5.0/24": {

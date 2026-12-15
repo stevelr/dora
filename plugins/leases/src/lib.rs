@@ -71,10 +71,14 @@ where
         }
     }
 
-    pub fn cache_threshold(&self, id: &[u8]) -> Option<Duration> {
+    /// Remaining lease time if `id` is renewing `addr` within the threshold.
+    ///
+    /// Bound to `addr` so the fast path only reuses the binding the client was
+    /// granted, and never ACKs an address it doesn't hold.
+    pub fn cache_threshold(&self, id: &[u8], addr: Ipv4Addr) -> Option<Duration> {
         self.renew_cache
             .as_ref()
-            .and_then(|cache| cache.threshold(id))
+            .and_then(|cache| cache.threshold(id, addr.into()))
     }
 
     pub fn cache_remove(&self, id: &[u8]) {
@@ -82,13 +86,13 @@ where
             .as_ref()
             .and_then(|cache| cache.remove(&id.to_vec()));
     }
-    pub fn cache_insert(&self, id: &[u8], lease_time: Duration) {
+    pub fn cache_insert(&self, id: &[u8], addr: Ipv4Addr, lease_time: Duration) {
         self.renew_cache
             .as_ref()
             // TODO: try to remove to_vec?
             .and_then(|cache| {
-                let old = cache.insert(id.to_vec(), lease_time);
-                trace!(?old, ?id, "replacing old renewal time");
+                let old = cache.insert(id.to_vec(), addr.into(), lease_time);
+                trace!(?old, ?id, ?addr, "replacing old renewal time");
                 old
             });
     }
@@ -318,8 +322,10 @@ where
         debug!(?ip, range = ?range.map(|r| r.addrs()), "is IP in range?");
         if let Some(range) = range {
             // if we got a recent renewal and the threshold has not past yet, return the existing lease time
+            // Keyed by (client_id, ip): a client with a cache entry must not be
+            // ACKed some other in-range address it doesn't hold.
             // TODO: move to ip-manager?
-            if let Some(remaining) = self.cache_threshold(client_id) {
+            if let Some(remaining) = self.cache_threshold(client_id, ip) {
                 metrics::RENEW_CACHE_HIT.inc();
                 // lease was already handed out so it is valid for this range
                 let lease = (
@@ -357,8 +363,8 @@ where
                         "sending LEASE"
                     );
                     self.set_lease(ctx, lease, ip, expires_at, classes, range)?;
-                    // insert lease into cache
-                    self.cache_insert(client_id, lease.0);
+                    // insert lease into cache, bound to the address just granted
+                    self.cache_insert(client_id, ip, lease.0);
 
                     // do ddns update. Consider this as a plugin?
                     let dhcid = dhcid(self.cfg.v4(), ctx.msg());
@@ -418,8 +424,11 @@ where
         self.ip_mgr
             .probate_ip((*declined_ip).into(), client_id, expires_at)
             .await?;
-        // IP is decline, remove from cache
-        self.cache_remove(ctx.msg().chaddr());
+        // IP is declined, remove from cache. The cache is keyed by client_id
+        // (option 61 if present), not chaddr; removing by chaddr left the entry
+        // in place when they differ, so the probated address could still be
+        // re-ACKed through the fast path.
+        self.cache_remove(client_id);
         debug!(
             ?declined_ip,
             expires_at = %print_time(expires_at),

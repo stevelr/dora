@@ -71,7 +71,7 @@ impl DhcpConfig {
         let path = path.as_ref();
         let config = v4::Config::new(
             std::fs::read_to_string(path)
-                .with_context(|| format!("failed to find config at {}", &path.display()))?,
+                .with_context(|| format!("failed to find config at {}", path.display()))?,
         )?;
         debug!(?config);
 
@@ -194,7 +194,12 @@ impl LeaseTime {
         match requested {
             // time must be larger than `min` and smaller than `max`
             Some(req) => {
-                let t = req.clamp(min, max);
+                // Guard against a misconfigured min > max: `Duration::clamp`
+                // (Ord::clamp) panics when its bounds are inverted. Normalize the
+                // bounds so a bad config degrades gracefully instead of taking
+                // down the handler on a client-supplied lease-time option.
+                let (lo, hi) = if min <= max { (min, max) } else { (max, min) };
+                let t = req.clamp(lo, hi);
                 (t, renew(t), rebind(t))
             }
             None => (default, renew(default), rebind(default)),
@@ -259,6 +264,16 @@ mod test {
             ips: vec![IpNetwork::new(ip, prefix).unwrap()],
             flags: 0,
         }
+    }
+
+    #[test]
+    fn test_determine_lease_inverted_bounds() {
+        // config parsing rejects min > max, but a LeaseTime built directly must
+        // still not panic when a client requests a lease time
+        let secs = std::time::Duration::from_secs;
+        let lease = super::LeaseTime::new(secs(3600), secs(7200), secs(1800));
+        assert_eq!(lease.determine_lease(Some(secs(60))).0, secs(1800));
+        assert_eq!(lease.determine_lease(Some(secs(99_999))).0, secs(7200));
     }
 
     #[test]

@@ -1,0 +1,54 @@
+excludes = [
+  "*.lock",
+  "**/*.lock",
+  ".sqlx/**",
+]
+
+[formatter.biome]
+command = "biome"
+includes = []
+options = ["format", "--write", "--config-path=@GATE_BIOME_CONFIG@"]
+
+[formatter.dprint]
+command = "dprint"
+includes = [
+  "*.json",
+  "*.jsonc",
+  "*.json5",
+  "*.md",
+  "*.markdown",
+  "*.toml",
+  "*.yaml",
+  "*.yml",
+  "*.kdl",
+  "*.html",
+  "*.htm",
+]
+options = [
+  "fmt",
+  "--config",
+  "@GATE_DPRINT_CONFIG@",
+  "--config-discovery=ignore-descendants",
+  # Without this, dprint reads .gitignore files from / down and a parent
+  # ~/.gitignore listing `project` drops every file.
+  "--no-gitignore",
+]
+
+[formatter.just]
+command = "just"
+includes = ["justfile", ".justfile", "*.just"]
+options = ["--unstable", "--fmt", "-f"]
+
+[formatter.nixfmt]
+command = "nixfmt"
+includes = ["*.nix"]
+
+[formatter.ruff]
+command = "ruff"
+includes = ["*.py", "*.pyi"]
+options = ["format", "--config", "@GATE_RUFF_CONFIG@"]
+
+[formatter.rustfmt]
+command = "rustfmt"
+includes = ["*.rs"]
+options = ["--edition", "2024"]

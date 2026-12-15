@@ -244,6 +244,8 @@ pub enum TsigError {
     KeyNotBase64(#[from] base64::DecodeError),
     #[error("failed to create TSigner {0:?}")]
     TSignerFailed(#[from] DnsSecError),
+    #[error("invalid tsig key name {key_name:?}: {source:?}")]
+    InvalidKeyName { key_name: String, source: NameError },
 }
 
 pub fn tsigner(key_name: &str, config: &Ddns) -> Result<TSigner, TsigError> {
@@ -257,11 +259,18 @@ pub fn tsigner(key_name: &str, config: &Ddns) -> Result<TSigner, TsigError> {
         .decode(key.data.as_bytes())
         .map_err(TsigError::KeyNotBase64)?;
 
+    // the key name must be a valid DNS name; surface a proper error rather than
+    // panicking on a misconfigured key name
+    let signer_name = Name::from_ascii(key_name).map_err(|source| TsigError::InvalidKeyName {
+        key_name: key_name.to_owned(),
+        source,
+    })?;
+
     // create new tsigner
     let signer = TSigner::new(
         key_bin,
         key.algorithm.clone(),
-        Name::from_ascii(key_name).unwrap(), // TODO: remove unwrap
+        signer_name,
         // ??
         300,
     )
@@ -333,6 +342,28 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn test_tsigner_invalid_key_name_is_error() {
+        // a DNS label is at most 63 bytes, so this is not a valid name
+        let key_name = format!("{}.example.", "a".repeat(64));
+        let mut tsig_keys = HashMap::new();
+        tsig_keys.insert(
+            key_name.clone(),
+            ddns::TsigKey {
+                algorithm: ddns::Algorithm::HmacSha256.into(),
+                data: BASE64_STANDARD.encode(b"secretkeythatislongenoughfor256"),
+            },
+        );
+        let cfg = Ddns {
+            tsig_keys,
+            ..Default::default()
+        };
+        assert!(matches!(
+            tsigner(&key_name, &cfg),
+            Err(TsigError::InvalidKeyName { .. })
+        ));
+    }
 
     fn harness(
         cli: FqdnFlags,

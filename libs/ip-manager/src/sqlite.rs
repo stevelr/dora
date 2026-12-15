@@ -173,8 +173,11 @@ impl Storage for SqliteDb {
                     }
                     None => {
                         debug!(start = ?range.start(), "using start of range");
-                        // no IPs in range, so it must be empty
-                        Some(*range.start())
+                        // no IPs in range, so it must be empty. Use the first
+                        // address that isn't excluded.
+                        ipnet::Ipv4AddrRange::new(start, end)
+                            .find(|ip| !exclusions.contains(ip))
+                            .map(IpAddr::V4)
                     }
                 };
                 if let Some(IpAddr::V4(v4_ip)) = ip {
@@ -367,8 +370,6 @@ impl Storage for SqliteDb {
 mod util {
     use std::net::Ipv4Addr;
 
-    use config::v4::NetRangeIter;
-
     use crate::State;
 
     use super::*;
@@ -399,8 +400,10 @@ mod util {
         id: &[u8],
     ) -> Result<Option<ClientInfo>, sqlx::Error> {
         let mut trans = conn.begin().await?;
+        // A probated address stays out of the pool for its whole probation
+        // period, so it can't be released (e.g. by a DECLINE then RELEASE).
         let cur = sqlx::query!(
-            "SELECT * FROM leases WHERE ip = ?1 AND client_id = ?2",
+            "SELECT * FROM leases WHERE ip = ?1 AND client_id = ?2 AND probation = FALSE",
             ip,
             id
         )
@@ -412,17 +415,15 @@ mod util {
             network: IpAddr::V4(Ipv4Addr::from(cur.network as u32)),
             expires_at: to_systime(cur.expires_at),
         });
-        util::delete(&mut *trans, ip).await?;
-
+        // Only release if (ip, id) matched, so a client can't release an
+        // address held by someone else. Expire and unassign the row instead of
+        // deleting it: new addresses are allocated above the highest row in
+        // the range, so a deleted row below it would never be reused. An
+        // expired row is reclaimed by `next_expired`.
+        if cur.is_some() {
+            util::update_ip(&mut *trans, ip, None, 0, false, false).await?;
+        }
         trans.commit().await?;
-        // instead of deleting:
-        // sqlx::query!(
-        //     "UPDATE leases SET leased = false WHERE ip = ?1 AND client_id = ?2",
-        //     ip,
-        //     id
-        // )
-        // .fetch_optional(conn)
-        // .await?;
         Ok(cur)
     }
 
@@ -561,6 +562,11 @@ mod util {
     {
         // leased = false -> we got a discover but not yet ACK'd
         // leased = true -> we have ACK'd
+        //
+        // The client_id match is bounded to the range like the expired match.
+        // Otherwise a client's binding in another range would be updated and
+        // returned here, and the caller (seeing it out of range) would release
+        // it, destroying the client's other lease.
         Ok(sqlx::query!(
             r#"
             UPDATE leases
@@ -571,8 +577,9 @@ mod util {
                    SELECT ip
                     FROM leases
                     WHERE
-                        ((expires_at < ?1) AND (ip >= ?2 AND ip <= ?3)) OR (client_id = ?4)
-                    ORDER BY ip LIMIT 1
+                        (ip >= ?2 AND ip <= ?3) AND ((expires_at < ?1) OR (client_id = ?4))
+                    -- prefer the client's own address (RFC 2131 4.3.1)
+                    ORDER BY (client_id IS ?4) DESC, ip LIMIT 1
                 )
             RETURNING ip
             "#,
@@ -709,14 +716,18 @@ mod util {
         }))
     }
 
-    /// get the next IP between start and end, skipping any exclusions
-    pub fn inc_ip(start: IpAddr, end: IpAddr, exclusions: &HashSet<Ipv4Addr>) -> Option<IpAddr> {
-        match (start, end) {
-            (IpAddr::V4(ip), IpAddr::V4(end)) => {
-                NetRangeIter::new(ipnet::Ipv4AddrRange::new(ip, end), exclusions)
-                    .nth(1)
-                    .map(|ip| ip.into())
-            }
+    /// The next address after `max` (the highest allocated address), up to and
+    /// including `end`, skipping exclusions.
+    ///
+    /// `max` is skipped before filtering exclusions: filtering first lost an
+    /// address whenever `max` was itself excluded (e.g. an exclusion added
+    /// after it was allocated).
+    pub fn inc_ip(max: IpAddr, end: IpAddr, exclusions: &HashSet<Ipv4Addr>) -> Option<IpAddr> {
+        match (max, end) {
+            (IpAddr::V4(ip), IpAddr::V4(end)) => ipnet::Ipv4AddrRange::new(ip, end)
+                .skip(1)
+                .find(|ip| !exclusions.contains(ip))
+                .map(IpAddr::V4),
             (IpAddr::V6(ip), IpAddr::V6(end)) => {
                 // TODO: handle exclusions v6
                 ipnet::IpAddrRange::from(ipnet::Ipv6AddrRange::new(ip, end)).nth(1)
@@ -771,5 +782,30 @@ mod util {
             };
             into_clientinfo(info, cur.leased, cur.probation)
         }))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn v4(s: &str) -> IpAddr {
+            s.parse().unwrap()
+        }
+
+        #[test]
+        fn test_inc_ip() {
+            let end = v4("10.0.0.110");
+            let mut excl = HashSet::new();
+            assert_eq!(inc_ip(v4("10.0.0.105"), end, &excl), Some(v4("10.0.0.106")));
+            assert_eq!(inc_ip(end, end, &excl), None);
+            excl.insert("10.0.0.105".parse().unwrap());
+            excl.insert("10.0.0.107".parse().unwrap());
+            // max is excluded: the next address is still .106, not .107
+            assert_eq!(inc_ip(v4("10.0.0.105"), end, &excl), Some(v4("10.0.0.106")));
+            // excluded addresses above max are skipped
+            assert_eq!(inc_ip(v4("10.0.0.106"), end, &excl), Some(v4("10.0.0.108")));
+            excl.insert("10.0.0.110".parse().unwrap());
+            assert_eq!(inc_ip(v4("10.0.0.109"), end, &excl), None);
+        }
     }
 }

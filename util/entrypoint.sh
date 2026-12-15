@@ -12,7 +12,7 @@ else
 fi
 
 # Single argument to command line is interface name
-if [ $# -eq 1 -a -n "$1" ]; then
+if [ $# -eq 1 ] &&  [ -n "$1" ]; then
     # skip wait-for-interface behavior if found in path
     if ! which "$1" >/dev/null; then
         # loop until interface is found, or we give up
@@ -38,6 +38,7 @@ if [ -n "$IFACE" ]; then
     data_dir="/var/lib/dora"
     if [ ! -d "$data_dir" ]; then
         echo "Please ensure '$data_dir' folder is available."
+        # shellcheck disable=SC2016
         echo 'If you just want to keep your configuration in "data/", add -v "$(pwd)/data:/var/lib/dora" to the docker run command line.'
         exit 1
     fi
@@ -50,8 +51,8 @@ if [ -n "$IFACE" ]; then
 
     uid=$(stat -c%u "$data_dir")
     gid=$(stat -c%g "$data_dir")
-    groupmod -og $gid dhcpd
-    usermod -ou $uid dhcpd
+    groupmod -og "$gid" dhcpd
+    usermod -ou "$uid" dhcpd
 
     [ -e "$data_dir/em.db" ] || touch "$data_dir/em.db"
     chown dhcpd:dhcpd "$data_dir/em.db"
@@ -60,7 +61,7 @@ if [ -n "$IFACE" ]; then
     fi
 
     container_id=$(grep docker /proc/self/cgroup | sort -n | head -n 1 | cut -d: -f3 | cut -d/ -f3)
-    if perl -e '($id,$name)=@ARGV;$short=substr $id,0,length $name;exit 1 if $name ne $short;exit 0' $container_id $HOSTNAME; then
+    if perl -e '($id,$name)=@ARGV;$short=substr $id,0,length $name;exit 1 if $name ne $short;exit 0' "$container_id" "$HOSTNAME"; then
         echo "You must add the 'docker run' option '--net=host' if you want to provide DHCP service to the host network."
     fi
 

@@ -101,9 +101,18 @@ fn is_empty(val: Val) -> EvalResult<()> {
 fn parse_sub_opts(buf: &[u8], sub_code: u8) -> Result<Option<Vec<u8>>, EvalErr> {
     let mut d = Decoder::new(buf);
     while let Ok(code) = d.read_u8() {
-        let len = d.read_u8()?;
+        // A truncated tail -- a dangling code byte with no length, or a declared
+        // length that runs past the buffer -- is treated as end-of-options
+        // rather than a hard error. A client can craft a relay-agent (opt 82)
+        // payload whose sub-option TLVs don't cleanly tile the buffer; that must
+        // not turn every `relay4`/sub-option lookup in a class expression into an
+        // evaluation error (which would mis-classify the packet). Return "not
+        // present" instead.
+        let Ok(len) = d.read_u8() else { break };
         if len != 0 {
-            let slice = d.read_slice(len as usize)?;
+            let Ok(slice) = d.read_slice(len as usize) else {
+                break;
+            };
             if sub_code == code {
                 return Ok(Some(slice.to_owned()));
             }
@@ -290,11 +299,10 @@ pub fn eval(expr: &Expr, args: &Args) -> Result<Val, EvalErr> {
             }
         }
         E::Hexstring(expr, sep) => Val::String(
-            hex::encode(is_bytes(eval(expr, args)?)?)
-                .as_bytes()
-                .chunks_exact(2)
-                .map(std::str::from_utf8)
-                .collect::<Result<Vec<_>, _>>()?
+            is_bytes(eval(expr, args)?)?
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<Vec<_>>()
                 .join(sep),
         ),
         E::Member(s) => Val::Bool(args.member.contains(s)),
@@ -303,20 +311,28 @@ pub fn eval(expr: &Expr, args: &Args) -> Result<Val, EvalErr> {
 
 // expects `n` to start at 1
 fn split(a: String, del: &str, n: usize) -> Val {
+    // n is 1-based; `checked_sub` guards n == 0 (a grammar-valid literal) so the
+    // index can't underflow -- which would panic in debug and wrap to usize::MAX
+    // in release. A 0 (or out-of-range) index yields the empty string.
     Val::String(
-        a.split(del)
-            .nth(n - 1)
+        n.checked_sub(1)
+            .and_then(|i| a.split(del).nth(i))
             .map(ToString::to_string)
             .unwrap_or_default(),
     )
 }
 
 fn substring(s: &str, start: isize, j: Option<isize>) -> String {
+    // `get_pos` works in byte offsets, which may not fall on UTF-8 char
+    // boundaries for client-supplied option values. Indexing a `str` directly
+    // (`s[r]`) would panic in that case, so slice the underlying bytes (always
+    // in bounds per `get_pos`) and lossily rebuild the string instead.
+    let bytes = s.as_bytes();
     match get_pos(s.len(), start, j) {
         None => String::default(),
-        Some(SliceSubstr::To(r)) => s[r].to_owned(),
-        Some(SliceSubstr::From(r)) => s[r].to_owned(),
-        Some(SliceSubstr::Slice(r)) => s[r].to_owned(),
+        Some(SliceSubstr::To(r)) => String::from_utf8_lossy(&bytes[r]).into_owned(),
+        Some(SliceSubstr::From(r)) => String::from_utf8_lossy(&bytes[r]).into_owned(),
+        Some(SliceSubstr::Slice(r)) => String::from_utf8_lossy(&bytes[r]).into_owned(),
     }
 }
 
@@ -360,7 +376,8 @@ fn get_pos(s_len: usize, mut start: isize, j: Option<isize>) -> Option<SliceSubs
         }
         Some(mut len) => {
             if len.is_negative() {
-                len = len.abs();
+                // saturating so len == isize::MIN can't panic on abs()
+                len = len.saturating_abs();
                 if len <= start {
                     start -= len;
                 } else {
@@ -368,7 +385,8 @@ fn get_pos(s_len: usize, mut start: isize, j: Option<isize>) -> Option<SliceSubs
                     start = 0;
                 }
             }
-            if start + len > s_len as isize {
+            // saturating so a huge len can't overflow
+            if start.saturating_add(len) > s_len as isize {
                 len = len.clamp(0, s_len as isize - start);
             }
             Some(SliceSubstr::Slice(
@@ -866,6 +884,56 @@ mod tests {
         assert_eq!(substring("foobar", 10, Some(2)), "");
         assert_eq!(substring("foobar", -1, None), "fooba");
         assert_eq!(substring("foobar", 0, Some(10)), "foobar");
+    }
+
+    #[test]
+    fn test_substring_multibyte() {
+        // offsets are bytes; slicing inside a multi-byte char must not panic
+        let s = "aé€b"; // 1 + 2 + 3 + 1 bytes
+        assert_eq!(substring(s, 0, Some(1)), "a");
+        assert_eq!(substring(s, 1, Some(2)), "é");
+        assert_eq!(substring(s, 0, Some(2)), "a\u{FFFD}");
+        assert_eq!(substring(s, 2, None), "\u{FFFD}€b");
+        assert_eq!(substring(s, -2, None), "aé\u{FFFD}");
+        for start in -8..9 {
+            for len in -9..9 {
+                let _ = substring(s, start, Some(len));
+            }
+            let _ = substring(s, start, None);
+        }
+    }
+
+    #[test]
+    fn test_substring_extreme_args() {
+        for start in [isize::MIN, isize::MIN + 1, -1, 0, 1, isize::MAX] {
+            for len in [isize::MIN, isize::MIN + 1, -1, 0, 1, isize::MAX] {
+                let _ = substring("foobar", start, Some(len));
+                let _ = slice(b"foobar", start, Some(len));
+            }
+        }
+        assert_eq!(substring("foobar", 2, Some(isize::MAX)), "obar");
+        assert_eq!(substring("foobar", 2, Some(isize::MIN)), "fo");
+    }
+
+    #[test]
+    fn test_split_zero_index() {
+        // `n` is 1-based; 0 must not underflow
+        assert_eq!(split("a.b".into(), ".", 0), Val::String(String::new()));
+        assert_eq!(split("a.b".into(), ".", 1), Val::String("a".into()));
+    }
+
+    #[test]
+    fn test_parse_sub_opts_truncated() {
+        // well-formed: [1, len 1, 0xaa] [2, len 2, 0xbb 0xcc]
+        let buf = [1, 1, 0xaa, 2, 2, 0xbb, 0xcc];
+        assert_eq!(parse_sub_opts(&buf, 2).unwrap(), Some(vec![0xbb, 0xcc]));
+        // a dangling code byte, or a length past the end, is end-of-options
+        assert_eq!(parse_sub_opts(&[1, 1, 0xaa, 2], 2).unwrap(), None);
+        assert_eq!(parse_sub_opts(&[1, 1, 0xaa, 2, 9, 0xbb], 2).unwrap(), None);
+        assert_eq!(
+            parse_sub_opts(&[1, 1, 0xaa, 2, 9], 1).unwrap(),
+            Some(vec![0xaa])
+        );
     }
 
     #[test]

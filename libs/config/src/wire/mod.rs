@@ -30,6 +30,34 @@ pub struct Config {
     pub ddns: Option<v4::ddns::Ddns>,
 }
 
+/// Replacement text for secret values removed by [`Config::redact_secrets`].
+pub const REDACTED: &str = "**REDACTED**";
+
+impl Config {
+    /// Parse a config, trying JSON first and then YAML (the same order as
+    /// [`crate::v4::Config::new`]).
+    pub fn parse_str(input: &str) -> Result<Self> {
+        match serde_json::from_str(input) {
+            Ok(cfg) => Ok(cfg),
+            Err(_) => {
+                crate::yaml::from_str(input).context("could not parse config as JSON or YAML")
+            }
+        }
+    }
+
+    /// Replace all secret material (DDNS TSIG key data) with [`REDACTED`].
+    ///
+    /// Use this before exposing a config to anyone who is not allowed to see
+    /// the secrets.
+    pub fn redact_secrets(&mut self) {
+        if let Some(ddns) = self.ddns.as_mut() {
+            for key in ddns.tsig_keys.values_mut() {
+                key.data = REDACTED.to_owned();
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct Interface {
@@ -72,14 +100,49 @@ pub struct FloodThreshold {
     pub secs: NonZeroU32,
 }
 
+/// A lease time: `default`, with optional `min` and `max` bounds for
+/// client-requested times. A missing bound defaults to `default`.
+///
+/// Deserializing fails if the effective `min` is greater than the effective
+/// `max` (e.g. `default: 3600, max: 1800`), which would make lease-time
+/// clamping panic when a client requests a lease time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(try_from = "MinMaxUnchecked")]
 pub struct MinMax {
-    #[serde(deserialize_with = "deserialize_duration")]
     pub default: NonZeroU32,
-    #[serde(default, deserialize_with = "deserialize_optional_duration")]
     pub min: Option<NonZeroU32>,
-    #[serde(default, deserialize_with = "deserialize_optional_duration")]
     pub max: Option<NonZeroU32>,
+}
+
+#[derive(Deserialize)]
+struct MinMaxUnchecked {
+    #[serde(deserialize_with = "deserialize_duration")]
+    default: NonZeroU32,
+    #[serde(default, deserialize_with = "deserialize_optional_duration")]
+    min: Option<NonZeroU32>,
+    #[serde(default, deserialize_with = "deserialize_optional_duration")]
+    max: Option<NonZeroU32>,
+}
+
+impl TryFrom<MinMaxUnchecked> for MinMax {
+    type Error = String;
+
+    fn try_from(v: MinMaxUnchecked) -> Result<Self, Self::Error> {
+        let min = v.min.unwrap_or(v.default);
+        let max = v.max.unwrap_or(v.default);
+        if min > max {
+            return Err(format!(
+                "lease time min ({min}) is greater than max ({max}); \
+                 a missing min or max defaults to `default` ({})",
+                v.default
+            ));
+        }
+        Ok(Self {
+            default: v.default,
+            min: v.min,
+            max: v.max,
+        })
+    }
 }
 
 pub const fn default_ping_to() -> u64 {
@@ -287,5 +350,31 @@ mod tests {
         assert_eq!(minmax.default.get(), 3600);
         assert_eq!(minmax.min.unwrap().get(), 1200);
         assert_eq!(minmax.max.unwrap().get(), 7200);
+    }
+
+    #[test]
+    fn test_minmax_rejects_min_above_max() {
+        for json in [
+            r#"{"default": 3600, "min": 7200, "max": 1200}"#,
+            // missing bounds default to `default`
+            r#"{"default": 3600, "max": 1800}"#,
+            r#"{"default": 3600, "min": 7200}"#,
+        ] {
+            let err = serde_json::from_str::<MinMax>(json).unwrap_err();
+            assert!(
+                err.to_string().contains("greater than max"),
+                "{json}: {err}"
+            );
+        }
+        let yaml = "default: 3600\nmax: 1800\n";
+        assert!(crate::yaml::from_str::<MinMax>(yaml).is_err());
+        // equal bounds and default outside [min, max] are still accepted
+        for json in [
+            r#"{"default": 3600, "min": 3600, "max": 3600}"#,
+            r#"{"default": 3600, "min": 60, "max": 120}"#,
+            r#"{"default": 3600, "min": 60}"#,
+        ] {
+            serde_json::from_str::<MinMax>(json).unwrap();
+        }
     }
 }

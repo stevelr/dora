@@ -476,17 +476,9 @@ fn to_opt(code: &OptionCode, opt: &DhcpOption) -> Option<(u8, Opt)> {
         | O::MaxMessageSize(num) => Some(((*code).into(), Opt::U16(MaybeList::Val(*num)))),
         O::Unknown(opt) => Some(((*code).into(), Opt::Hex(hex::encode(opt.data())))),
         _ => {
-            // the data includes the code & len, let's slice that off
+            // the encoding includes the code & len, let's slice that off
             match opt.to_vec() {
-                Ok(buf) => Some((
-                    (*code).into(),
-                    Opt::Hex(if buf.is_empty() {
-                        "".into()
-                    } else {
-                        // [code: u8][len: u8][data...]
-                        hex::encode(&buf[2..])
-                    }),
-                )),
+                Ok(buf) => Some(((*code).into(), Opt::Hex(hex::encode(option_data(&buf))))),
                 Err(err) => {
                     warn!(?err);
                     None
@@ -494,6 +486,21 @@ fn to_opt(code: &OptionCode, opt: &DhcpOption) -> Option<(u8, Opt)> {
             }
         }
     }
+}
+
+/// Concatenate the data of an encoded option, dropping the headers.
+///
+/// The encoding is `[code: u8][len: u8][data...]`, repeated when the data is
+/// longer than 255 bytes (RFC 3396), so every chunk's header must be removed,
+/// not just the first.
+fn option_data(mut buf: &[u8]) -> Vec<u8> {
+    let mut data = Vec::with_capacity(buf.len());
+    while let [_code, len, rest @ ..] = buf {
+        let len = (*len as usize).min(rest.len());
+        data.extend_from_slice(&rest[..len]);
+        buf = &rest[len..];
+    }
+    data
 }
 
 pub mod ddns {
@@ -1054,5 +1061,27 @@ mod tests {
         println!("{opts:?}");
         println!("{vendor:?}");
         // TODO: add test for sub-opts in vendor extensions
+    }
+
+    // options longer than 255 bytes are split into chunks; serializing must
+    // strip every chunk header or each round trip corrupts the data
+    #[test]
+    fn test_long_opts_roundtrip() {
+        let cfg: crate::wire::Config = crate::yaml::from_str(LONG_OPTS).unwrap();
+        let once: crate::wire::Config =
+            crate::yaml::from_str(&crate::yaml::to_string(&cfg).unwrap()).unwrap();
+        let twice: crate::wire::Config =
+            crate::yaml::from_str(&crate::yaml::to_string(&once).unwrap()).unwrap();
+        assert_eq!(once, twice);
+    }
+
+    #[test]
+    fn test_option_data() {
+        assert_eq!(option_data(&[]), Vec::<u8>::new());
+        assert_eq!(option_data(&[43, 2, 1, 2]), vec![1, 2]);
+        assert_eq!(option_data(&[43, 2, 1, 2, 43, 1, 3]), vec![1, 2, 3]);
+        // truncated input doesn't panic
+        assert_eq!(option_data(&[43, 5, 1]), vec![1]);
+        assert_eq!(option_data(&[43]), Vec::<u8>::new());
     }
 }

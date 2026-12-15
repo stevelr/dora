@@ -166,13 +166,12 @@ where
         let mut ret = Vec::new();
 
         while let Some(cur) = queue.pop() {
-            for children in dep_tree
-                .get_mut(&cur)
-                .ok_or(TopoSortError::NoEntries)?
-                .children
-                .drain(0..)
-                .collect::<Vec<_>>()
-            {
+            for children in std::mem::take(
+                &mut dep_tree
+                    .get_mut(&cur)
+                    .ok_or(TopoSortError::NoEntries)?
+                    .children,
+            ) {
                 let child = dep_tree
                     .get_mut(&children)
                     .ok_or(TopoSortError::NoEntries)?;

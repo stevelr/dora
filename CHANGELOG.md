@@ -7,6 +7,87 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security fixes (2026-12-15)
+
+Partly ported from the [192d-Wing fork](https://github.com/192d-Wing/dora)
+(commits `291d2a7`, `4fe0eaf`, `211602a`, `4d39d07`, `fb62fab`, `cc1c2b8`,
+`ed6e4c2`), with changes. Some fixes below are not in that fork.
+
+#### Changed
+
+- **BREAKING: a lease time whose effective `min` is greater than its effective
+  `max` is now a config error.** A missing `min` or `max` defaults to
+  `default`, so e.g. `default: 3600, max: 1800` is rejected. Such a config used
+  to load, then panic the message handler whenever a client requested a lease
+  time (option 51). A `default` outside `[min, max]` is still accepted.
+- When a client already has an address in the range, `next_expired` now offers
+  that address before any lower expired one (RFC 2131 §4.3.1). Previously the
+  client could be given a second address while still holding the first.
+
+- **BREAKING: the HTTP API binds to `127.0.0.1:3333` by default** (was
+  `[::]:3333`). The API has no authentication, and `/config` exposed DDNS TSIG
+  secret keys to anyone who could reach the port, letting them forge signed DNS
+  updates. To expose the API, set `--external-api` / `EXTERNAL_API` explicitly
+  (e.g. `0.0.0.0:3333`) and put authentication or a firewall in front of it.
+- **`/config` no longer returns the config file verbatim.** It parses the file
+  (JSON, then YAML, like the server), replaces TSIG key data with
+  `**REDACTED**`, and returns the result as YAML. Comments and formatting are
+  not preserved, defaults are filled in, and some options (e.g. vendor
+  sub-options) are shown as hex. If the file can't be parsed, `/config` returns
+  an error instead of the raw file.
+
+#### Fixed
+
+- Crafted DHCPv4 packets could panic the task handling them:
+  - `hlen` > 16 made `chaddr()` index out of bounds. These packets are now dropped.
+  - A 15- or 16-byte `chaddr` overflowed the 14-byte ARP `sa_data` buffer in
+    `cpy_bytes`. `arp_set` now rejects it and the response falls back to
+    broadcast, and `cpy_bytes` truncates instead of panicking.
+  - The client-classification `substring()` function sliced a `str` inside a
+    multi-byte UTF-8 character. It now slices bytes and rebuilds the string
+    lossily.
+
+  Each panic killed only that message's task; the server kept running.
+- An invalid DDNS TSIG key name (e.g. a label over 63 bytes) panicked during a
+  DNS update. It now returns `TsigError::InvalidKeyName`.
+- Serializing a config with a DHCP option longer than 255 bytes (e.g. a large
+  vendor option 43) kept the chunk headers inside the option data, corrupting
+  it on every round trip.
+- **Any client could release another client's address.** `release_ip` deleted
+  the row even when the client id didn't match, so a DHCPRELEASE with someone
+  else's `ciaddr` freed their lease. It now releases only on a matching client
+  id, and never releases a probated address.
+- **Released addresses leaked out of the pool permanently.** New addresses are
+  allocated above the highest row in the range, so a released (deleted) row
+  below it was never reused, and repeated get-and-release cycles could exhaust a
+  range. RELEASE now expires and unassigns the row so `next_expired` reclaims it.
+- **With the renew cache enabled (`cache_threshold` > 0), a client could be
+  ACKed an address it didn't hold.** The fast path checked only that the client
+  had a recent lease, not which address it requested. It now applies only when
+  the client re-requests the address it was granted. DECLINE also cleared the
+  cache by `chaddr` instead of client id, so the declined address could still be
+  re-ACKed from the cache.
+- In-use addresses found by ping were deleted rather than put on probation, and
+  the later probation write updated a row that no longer existed. They are now
+  held on probation for the network's full `probation_period`, including when
+  the in-use result comes from the ping cache.
+- `try_ip` now pings an address before taking over another client's expired
+  row, as it already did for new rows.
+- `next_expired` matched a client's binding in *any* range, then released it as
+  out-of-range, destroying the client's lease in another network. The match is
+  now limited to the range being allocated from.
+- An empty range started allocating at its first address even when that
+  address was excluded, and an expired row for a since-excluded address made
+  allocation fail with `MaxAttempts`.
+- `insert_max_in_range` skipped a usable address when the highest allocated
+  address was itself excluded.
+- Client classification: `split()` with index 0 underflowed, `substring()`
+  overflowed on extreme start/length values, and malformed relay (option 82)
+  sub-options caused an evaluation error instead of being treated as absent.
+- Lease-time clamping no longer panics if `min` > `max` (also rejected at
+  config load, see above), and the renew cache can't underflow on a threshold
+  over 100%.
+
 ### Replace unmaintained dependencies flagged by RustSec (2026-12-14)
 
 `cargo audit` now reports no vulnerabilities or unmaintained crates.
