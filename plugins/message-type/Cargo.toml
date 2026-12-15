@@ -14,5 +14,4 @@ register_derive = { path = "../../libs/register_derive" }
 tracing = { workspace = true }
 
 [dev-dependencies]
-serde_yaml = { workspace = true }
 tracing-test = { workspace = true }

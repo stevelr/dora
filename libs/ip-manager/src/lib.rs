@@ -16,12 +16,19 @@ use config::v4::{NetRange, Network};
 use icmp_ping::{Icmpv4, Listener, PingReply};
 
 use async_trait::async_trait;
-use chrono::DateTime;
-use chrono::{SecondsFormat, offset::Utc};
 use thiserror::Error;
 use tracing::{debug, error, info, trace, warn};
 
 pub mod sqlite;
+
+/// Format as RFC 3339 in UTC with whole seconds, e.g. `2026-12-14T12:00:00Z`.
+fn rfc3339_secs(time: SystemTime) -> String {
+    match jiff::Timestamp::try_from(time) {
+        // `{:.0}` truncates (does not round) the fractional seconds
+        Ok(ts) => format!("{ts:.0}"),
+        Err(_) => format!("{time:?}"),
+    }
+}
 
 use core::fmt;
 use std::{
@@ -364,7 +371,7 @@ where
                                 let probation_time = SystemTime::now() + network.probation_period();
                                 info!(
                                     ?err,
-                                    probation_time = %DateTime::<Utc>::from(probation_time).to_rfc3339_opts(SecondsFormat::Secs, true),
+                                    probation_time = %rfc3339_secs(probation_time),
                                     "ping succeeded. address is in use. marking IP on probation"
                                 );
                                 // update regardless of expiry/id because something is using the IP
@@ -610,6 +617,20 @@ mod tests {
     use tracing_test::traced_test;
 
     type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+    #[test]
+    fn test_rfc3339_secs() {
+        // same output as chrono's `to_rfc3339_opts(SecondsFormat::Secs, true)`:
+        // fractional seconds are truncated, not rounded
+        let t = SystemTime::UNIX_EPOCH + Duration::from_millis(1_734_177_600_999);
+        assert_eq!(rfc3339_secs(t), "2024-12-14T12:00:00Z");
+        // external-api's `expires_at_utc` matches chrono's `to_rfc3339()`
+        let ts = jiff::Timestamp::from_second(1_734_177_600).unwrap();
+        assert_eq!(
+            ts.display_with_offset(jiff::tz::Offset::UTC).to_string(),
+            "2024-12-14T12:00:00+00:00"
+        );
+    }
 
     // get multiple first-available IPs in a range
     // this mimics what happens when multiple clients simultaneously 'DISCOVER'

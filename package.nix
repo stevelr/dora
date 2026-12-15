@@ -4,9 +4,12 @@ pkgs.rustPlatform.buildRustPackage {
   version = (fromTOML (pkgs.lib.readFile ./bin/Cargo.toml)).package.version;
 
   src = ./.;
-  cargoLock = {
-    lockFile = ./Cargo.lock;
-  };
+  # Vendored with fetchCargoVendor: update this hash whenever Cargo.lock changes
+  # (set it to `pkgs.lib.fakeHash`, build, and copy the `got:` hash).
+  # `cargoLock.lockFile` cannot be used: Cargo.lock has two `dotenvy-0.15.7`
+  # crates (ours from git, sqlx-macros' from crates.io), which collide in
+  # importCargoLock's vendor directory.
+  cargoHash = "sha256-+kTgdKv9e8XQChLnZ48qq5sa85Ti18r42TcDwrexKeg=";
 
   # disable tests
   checkType = "debug";
@@ -17,6 +20,8 @@ pkgs.rustPlatform.buildRustPackage {
     pkg-config
   ];
   buildInputs = with pkgs; [
+    # aws-lc-sys (via rustls) links the system AWS-LC under nixpkgs (AWS_LC_SYS_USE_SYSTEM=1)
+    aws-lc
     openssl
     sqlite
     sqlx-cli

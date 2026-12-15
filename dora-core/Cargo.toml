@@ -14,8 +14,7 @@ anyhow = { workspace = true }
 # third party
 async-trait = { workspace = true }
 bytes = { workspace = true }
-chrono = "0.4"
-chrono-tz = "0.10"
+jiff = { workspace = true }
 clap = { workspace = true }
 dhcproto = { workspace = true }
 env-parser = { path = "../libs/env-parser" }

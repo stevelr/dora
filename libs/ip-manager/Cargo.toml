@@ -12,12 +12,12 @@ config = { path = "../../libs/config" }
 icmp-ping = { path = "../icmp-ping" }
 
 async-trait = { workspace = true }
-chrono = "0.4.45"
+jiff = { workspace = true }
 ipnet = { workspace = true }
 moka = { version = "0.12", features = ["future"] }
 # offline mode is built-in since 0.7 (uses the .sqlx dir), so no `offline` feature.
 # runtime + tls are separate features since 0.7.
-sqlx = { version = "0.9", features = ["sqlite", "runtime-tokio", "tls-rustls", "chrono"] }
+sqlx = { version = "0.9", features = ["sqlite", "runtime-tokio", "tls-rustls"] }
 thiserror = { workspace = true }
 tracing = { workspace = true, features = ["log"] } # TODO: do we need the log feature?
 

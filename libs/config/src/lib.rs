@@ -14,6 +14,7 @@ pub mod client_classes;
 pub mod v4;
 pub mod v6;
 pub mod wire;
+pub mod yaml;
 
 use dora_core::dhcproto::v6::duid::Duid;
 use dora_core::pnet::{

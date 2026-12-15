@@ -24,19 +24,18 @@ dhcproto = "0.15.0"
 futures = { version = "0.3", default-features = false, features = ["std"] }
 hickory-proto = { version = "0.26.1", default-features = false, features = ["dnssec-ring", "std", "serde"] }
 ipnet = { features = ["serde"], version = "2.12.0" }
+jiff = "1.1"
 pnet = { features = ["serde", "std"], version = "0.35.0" }
 prometheus = "0.14.0"
 prometheus-static-metric = "0.5"
 rand = "0.10"
 rustls-pki-types = "1.14.1"
+# YAML config parsing. serde integration lives in `config::yaml`, which keeps
+# the serde_yaml 0.8 on-disk format (externally tagged enums as `{variant: value}`).
+saphyr = "0.4.1"
+saphyr-parser = "0.4.1"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-# Pinned to 0.8: serde_yaml is deprecated in every published version, and 0.9
-# changed the representation of externally-tagged enums to YAML `!Variant` tags.
-# Bumping would silently break every existing dora config file (e.g. the
-# `match:` reservation rules), so we stay on 0.8 until a maintained YAML crate
-# with a compatible format is adopted.
-serde_yaml = "0.8"
 socket2 = { version = "0.5.10", features = ["all"] } # TODO: update when tokio sockets impl AsFd, then update unix-udp-sock
 thiserror = "2.0"
 tokio = { version = "1.52.3", features = ["full"] }

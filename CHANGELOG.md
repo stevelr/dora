@@ -5,6 +5,52 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Replace unmaintained dependencies flagged by RustSec (2026-12-14)
+
+`cargo audit` now reports no vulnerabilities or unmaintained crates.
+
+#### Changed
+
+- **`dotenv` → `dotenvy`**, pinned to git rev `cf125dd` of
+  <https://github.com/allan2/dotenvy>. Two behavior changes when dora loads a
+  `.env` file at startup:
+  - only `./.env` in the working directory is read. `dotenv` also searched
+    parent directories, which could pick up an unrelated `.env`.
+  - `$VAR` / `${VAR}` substitution is no longer applied to values; `$` is
+    literal. Variables already set in the environment still take precedence.
+- **`serde_yaml` 0.8 / `yaml-rust` → `saphyr`.** YAML configs are now parsed by
+  the new `config::yaml` module, a serde bridge over saphyr that keeps the
+  `serde_yaml` 0.8 data model: externally tagged enums as `{variant: value}`
+  (e.g. `match:` reservation rules), 0.8's scalar resolution (lowercase-only
+  `true`/`false`/`null`, `0x`/`0o`/`0b` integers, leading-zero numbers like
+  `007` stay strings), and string fields accepting any scalar. Every sample and
+  test config in the repo parses to the same values as before. Stricter, and
+  potentially **breaking** for malformed configs:
+  - a mapping with a **duplicate key is now an error** (previously the last
+    value silently won for map-typed fields such as `networks`).
+  - YAML alias expansion is capped at 100,000 nodes, so "billion laughs"
+    documents are rejected instead of exhausting memory.
+  - error messages keep the `path.to.field: ... at line L column C` form; some
+    wording and column positions differ slightly.
+- **`chrono` / `chrono-tz` → `jiff`.** `dora_core` now re-exports `jiff` instead
+  of `chrono` and `chrono_tz`, and `MsgContext::time()` returns a
+  `jiff::Timestamp` instead of `chrono::DateTime<Utc>` (**breaking** for plugin
+  code using either). Log timestamps and the `/v1/leases` `expires_at_utc`
+  field are formatted exactly as before. sqlx's unused `chrono` feature was
+  dropped; the lease database schema and `.sqlx` query cache are unchanged
+  (times were already stored as integer epoch seconds).
+
+#### Fixed - Nix package
+
+- `package.nix` vendors crates with `cargoHash` (fetchCargoVendor) instead of
+  `cargoLock.lockFile`: the lockfile now holds two `dotenvy-0.15.7` crates
+  (git for dora, crates.io for sqlx-macros), which collide under
+  importCargoLock. **`cargoHash` must be updated whenever `Cargo.lock` changes.**
+- Added `aws-lc` to `buildInputs`. nixpkgs builds `aws-lc-sys` against the
+  system AWS-LC, so `nix build` was already failing without it.
+
 ## [0.3.0-unofficial]
 
 ### ICMP socket fallback log level (2026-06-16)

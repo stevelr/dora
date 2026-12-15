@@ -11,5 +11,4 @@ server_id
 .direnv
 
 # Nix files
-flake.lock
 result

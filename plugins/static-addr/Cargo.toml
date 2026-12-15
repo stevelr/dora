@@ -16,5 +16,4 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 hex = "0.4"
-serde_yaml = { workspace = true }
 tracing-test = { workspace = true }

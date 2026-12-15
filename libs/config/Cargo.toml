@@ -16,7 +16,8 @@ rand = "0.10"
 rustls-pki-types = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-serde_yaml = { workspace = true }
+saphyr = { workspace = true }
+saphyr-parser = { workspace = true }
 tracing = { workspace = true }
 
 client-classification = { path = "../client-classification" }

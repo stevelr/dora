@@ -7,7 +7,6 @@ use std::{
     time::Duration,
 };
 
-use chrono::{DateTime, Utc};
 use dhcproto::{Decodable, Decoder, Encodable, v4, v6};
 use pnet::ipnetwork::{IpNetwork, Ipv4Network, Ipv6Network};
 use tracing::{error, trace};
@@ -32,7 +31,7 @@ pub struct MsgContext<T> {
     /// address response sent to
     dst_addr: Option<SocketAddr>,
     /// time this context was created
-    time: DateTime<Utc>,
+    time: jiff::Timestamp,
     /// decoded from msg
     msg: T,
     /// decoded response msg  -- **CAREFUL** do not call `take()` on this before
@@ -108,10 +107,10 @@ impl<T> MsgContext<T> {
         self.msg_buf = msg;
     }
 
-    /// Get the `DateTime` that we first created this `MsgContext`
+    /// Get the [`Timestamp`] at which we first created this `MsgContext`
     ///
-    /// [`DateTime`]: chrono::DateTime
-    pub fn time(&self) -> DateTime<Utc> {
+    /// [`Timestamp`]: jiff::Timestamp
+    pub fn time(&self) -> jiff::Timestamp {
         self.time
     }
 
@@ -206,7 +205,7 @@ impl<T: Encodable + Decodable> MsgContext<T> {
             src_addr: meta.addr,
             meta,
             dst_addr: None,
-            time: Utc::now(),
+            time: jiff::Timestamp::now(),
             msg,
             type_map: TypeMap::new(),
             resp_msg: None,

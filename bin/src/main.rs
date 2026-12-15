@@ -30,7 +30,11 @@ fn main() -> Result<()> {
     let config = cli::Config::parse();
     let trace_config = trace::Config::parse(&config.dora_log)?;
     debug!(?config, ?trace_config);
-    if let Err(err) = dotenv::dotenv() {
+    // Load ./.env without overriding variables already set in the environment.
+    // SAFETY: `load_and_modify` calls `std::env::set_var`, which is only sound while
+    // no other thread may read the environment. The tokio runtime is built below,
+    // so the process is still single-threaded here.
+    if let Err(err) = unsafe { dotenvy::EnvLoader::new().load_and_modify() } {
         debug!(?err, ".env file not loaded");
     }
 

@@ -21,7 +21,6 @@ use client_protection::RenewThreshold;
 use ddns::{DdnsUpdate, dhcid::DhcId};
 use dora_core::{
     anyhow::anyhow,
-    chrono::{DateTime, SecondsFormat, Utc},
     dhcproto::v4::{DhcpOption, Message, MessageType, OptionCode},
     metrics,
     prelude::*,
@@ -434,8 +433,13 @@ where
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Ord, PartialOrd, Hash)]
 pub struct ExpiresAt(pub SystemTime);
 
+/// Format as RFC 3339 in UTC with whole seconds, e.g. `2026-12-14T12:00:00Z`.
 fn print_time(expires_at: SystemTime) -> String {
-    DateTime::<Utc>::from(expires_at).to_rfc3339_opts(SecondsFormat::Secs, true)
+    match dora_core::jiff::Timestamp::try_from(expires_at) {
+        // `{:.0}` truncates (does not round) the fractional seconds
+        Ok(ts) => format!("{ts:.0}"),
+        Err(_) => format!("{expires_at:?}"),
+    }
 }
 
 /// If opt 61 (client id) exists return that, otherwise return `chaddr` from the message

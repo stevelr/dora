@@ -10,7 +10,7 @@ license = "MPL-2.0"
 anyhow = { workspace = true }
 config = { path = "../libs/config" }
 dora-core = { path = "../dora-core" }
-dotenv = "0.15.0"
+dotenvy = { git = "https://github.com/allan2/dotenvy", rev = "cf125ddeb263c234ad83a46e5d4115b53888f24f" }
 external-api = { path = "../external-api" }
 # libs
 ip-manager = { path = "../libs/ip-manager" }

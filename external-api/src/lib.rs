@@ -180,7 +180,6 @@ mod handlers {
         http::{Response, StatusCode},
         response::IntoResponse,
     };
-    use chrono::{DateTime, Utc};
     use config::DhcpConfig;
     use dora_core::metrics::{START_TIME, UPTIME};
     use ip_manager::{IpManager, Storage};
@@ -216,12 +215,13 @@ mod handlers {
                 let secs = info.expires_at().duration_since(UNIX_EPOCH)?.as_secs();
                 let network = info.network();
                 let expires_at_epoch = secs;
-                let expires_at_utc = DateTime::<Utc>::from_timestamp(
-                    info.expires_at().duration_since(UNIX_EPOCH)?.as_secs() as i64,
-                    0,
-                )
-                .context("failed to create UTC datetime")?
-                .to_rfc3339();
+                // RFC 3339 with a `+00:00` offset, e.g. `2026-12-14T12:00:00+00:00`
+                let expires_at_utc = i64::try_from(secs)
+                    .ok()
+                    .and_then(|s| jiff::Timestamp::from_second(s).ok())
+                    .context("failed to create UTC datetime")?
+                    .display_with_offset(jiff::tz::Offset::UTC)
+                    .to_string();
                 let lease_info = LeaseIp {
                     ip,
                     id: id.clone(),
