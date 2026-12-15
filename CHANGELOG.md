@@ -29,6 +29,9 @@ Partly ported from the [192d-Wing fork](https://github.com/192d-Wing/dora)
   secret keys to anyone who could reach the port, letting them forge signed DNS
   updates. To expose the API, set `--external-api` / `EXTERNAL_API` explicitly
   (e.g. `0.0.0.0:3333`) and put authentication or a firewall in front of it.
+  In a container, the new default makes a published port 3333 unreachable from
+  the host, and in a network namespace whose loopback is down the API fails to
+  bind (the DHCP server keeps running).
 - **`/config` no longer returns the config file verbatim.** It parses the file
   (JSON, then YAML, like the server), replaces TSIG key data with
   `**REDACTED**`, and returns the result as YAML. Comments and formatting are

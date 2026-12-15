@@ -126,7 +126,9 @@ impl<S: Storage> ExternalApi<S> {
             .layer(Extension(ip_mgr))
             .layer(Extension(cfg));
 
-        let tcp = TcpListener::bind(&addr).await?;
+        let tcp = anyhow::Context::with_context(TcpListener::bind(&addr).await, || {
+            format!("failed to bind external API to {addr}")
+        })?;
         tracing::debug!(%addr, "external API listening");
 
         axum::serve(tcp, service)

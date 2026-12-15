@@ -9,7 +9,6 @@ publish = false
 # workspace = "../../"
 
 [dependencies]
-client-protection = { path = "../client-protection" }
 config = { path = "../../libs/config" }
 icmp-ping = { path = "../icmp-ping" }
 
@@ -26,6 +25,5 @@ tracing = { workspace = true, features = ["log"] } # TODO: do we need the log fe
 [dev-dependencies]
 rand = { workspace = true }
 tokio = { workspace = true }
-tokio-test = "0.4.5"
 tracing = { workspace = true, features = ["log"] }
 tracing-test = { workspace = true }

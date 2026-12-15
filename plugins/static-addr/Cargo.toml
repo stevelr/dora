@@ -17,3 +17,7 @@ tracing = { workspace = true }
 [dev-dependencies]
 hex = "0.4"
 tracing-test = { workspace = true }
+
+[package.metadata.cargo-shear]
+# used by `#[instrument]`, which expands to `tracing::` paths
+ignored = ["tracing"]

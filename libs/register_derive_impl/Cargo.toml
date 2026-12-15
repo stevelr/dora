@@ -12,7 +12,6 @@ quote = "1.0"
 syn = { version = "3.0", features = ["full", "extra-traits"] }
 
 # dora
-dora-core = { path = "../../dora-core" }
 
 [lib]
 proc-macro = true

@@ -488,7 +488,6 @@ dependencies = [
  "ipnet",
  "phf",
  "rand 0.10.5",
- "rustls-pki-types",
  "saphyr",
  "saphyr-parser",
  "serde",
@@ -830,11 +829,9 @@ dependencies = [
  "message-type",
  "mimalloc",
  "rand 0.10.5",
- "serde_json",
  "socket2 0.5.10",
  "static-addr",
  "tokio-util",
- "tracing-futures",
  "tracing-test",
 ]
 
@@ -869,15 +866,12 @@ dependencies = [
  "pnet",
  "prometheus",
  "prometheus-static-metric",
- "rand 0.10.5",
  "socket2 0.5.10",
  "tokio",
  "tokio-stream",
- "tokio-test",
  "tokio-util",
  "topo_sort",
  "tracing",
- "tracing-futures",
  "tracing-subscriber",
  "unix-udp-sock",
 ]
@@ -1000,12 +994,10 @@ dependencies = [
  "prometheus",
  "reqwest",
  "serde",
- "serde_json",
  "tokio",
  "tokio-util",
  "tower-http 0.7.1",
  "tracing",
- "tracing-futures",
 ]
 
 [[package]]
@@ -1701,7 +1693,6 @@ name = "ip-manager"
 version = "0.3.1"
 dependencies = [
  "async-trait",
- "client-protection",
  "config",
  "icmp-ping",
  "ipnet",
@@ -1711,7 +1702,6 @@ dependencies = [
  "sqlx",
  "thiserror 2.0.21",
  "tokio",
- "tokio-test",
  "tracing",
  "tracing-test",
 ]
@@ -1971,7 +1961,6 @@ dependencies = [
  "ddns",
  "dora-core",
  "ip-manager",
- "ipnet",
  "message-type",
  "register_derive",
  "static-addr",
@@ -3035,7 +3024,6 @@ dependencies = [
 name = "register_derive_impl"
 version = "0.3.1"
 dependencies = [
- "dora-core",
  "proc-macro2",
  "quote",
  "syn 3.0.10",
@@ -3937,17 +3925,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tokio-test"
-version = "0.4.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "12bc5db7778a8e08ee255090861e0e7aac55e784300077e7ed293c7be36168b2"
-dependencies = [
- "futures-core",
- "tokio",
- "tokio-stream",
-]
-
-[[package]]
 name = "tokio-util"
 version = "0.7.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4062,16 +4039,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
 dependencies = [
  "valuable",
-]
-
-[[package]]
-name = "tracing-futures"
-version = "0.2.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "97d095ae15e245a057c8e8451bab9b3ee1e1f68e9ba2b4fbc18d0ac5237835f2"
-dependencies = [
- "pin-project",
- "tracing",
 ]
 
 [[package]]

@@ -19,11 +19,8 @@ leases = { path = "../plugins/leases" }
 message-type = { path = "../plugins/message-type" }
 # global allocator (mimalloc works across all targets, including musl)
 mimalloc = { version = "0.1.52", default-features = false }
-# external
-serde_json = { workspace = true }
 static-addr = { path = "../plugins/static-addr" }
 tokio-util = { workspace = true }
-tracing-futures = { workspace = true }
 
 [dev-dependencies]
 crossbeam-channel = "0.5.15"
