@@ -1,11 +1,10 @@
 [package]
 name = "external-api"
-version = "0.1.0"
-authors = ["BlueCat Networks <support@bluecatnetworks.com>"]
-edition = "2024"
-license = "MPL-2.0"
-
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
 
 [dependencies]
 config = { path = "../libs/config" }
@@ -15,9 +14,9 @@ ip-manager = { path = "../libs/ip-manager" }
 # libs
 anyhow = { workspace = true }
 axum = "0.8"
-jiff = { workspace = true }
 hex = "0.4.3"
 ipnet = { workspace = true }
+jiff = { workspace = true }
 parking_lot = "0.13"
 prometheus = { workspace = true }
 serde = { workspace = true }

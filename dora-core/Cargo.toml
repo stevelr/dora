@@ -1,12 +1,11 @@
 [package]
 name = "dora-core"
-version = "0.1.0"
-authors = ["BlueCat Networks <support@bluecatnetworks.com>"]
-edition = "2024"
-license = "MPL-2.0"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
 description = "dora is a DHCP server written from the ground up in Rust"
-
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
 # local
@@ -14,12 +13,12 @@ anyhow = { workspace = true }
 # third party
 async-trait = { workspace = true }
 bytes = { workspace = true }
-jiff = { workspace = true }
 clap = { workspace = true }
 dhcproto = { workspace = true }
 env-parser = { path = "../libs/env-parser" }
 futures = { workspace = true }
 hickory-proto = { workspace = true }
+jiff = { workspace = true }
 lazy_static = "1.5"
 libc = "0.2.186"
 pin-project = "1.1"
